@@ -245,6 +245,37 @@ class DependencyStore:
         if len(kept) != len(current):
             self._write(mod, key, kept)
 
+    def mods_with_data(self) -> list[str]:
+        """Names of the mods that carry any dependency metadata."""
+        mods = self._mods()
+        result: list[str] = []
+        for name in mods.allMods():
+            mod = mods.getMod(name)
+            if mod is not None and mod.pluginSettings(PLUGIN_NAME):
+                result.append(name)
+        return result
+
+    def clear_all(self) -> int:
+        """Empty both lists of every mod. Returns the number of mods touched.
+
+        Values are written as empty strings rather than removed because
+        ``setPluginSetting`` saves meta.ini immediately, whereas a removed key
+        only reaches the file on MO2's next periodic save.
+        """
+        mods = self._mods()
+        cleared = 0
+        for name in self.mods_with_data():
+            mod = mods.getMod(name)
+            if mod is None:
+                continue
+            for key in (KEY_DEPENDENCIES, KEY_DEPENDENTS):
+                self._write(mod, key, [])
+            cleared += 1
+        self.dangling_seen = False
+        if cleared:
+            log_info(f"[{PLUGIN_NAME}] cleared dependency metadata of {cleared} mod(s)")
+        return cleared
+
     def purge(self, removed: Iterable[str]) -> int:
         """Forget ``removed`` everywhere. Returns the number of lists rewritten."""
         removed_l = {r.lower() for r in removed}

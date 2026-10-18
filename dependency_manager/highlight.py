@@ -33,8 +33,8 @@ from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME, DependencyStor
 class HighlightSettings:
     enabled: bool = True
     transitive: bool = True
-    dependencies_color: QColor = field(default_factory=lambda: QColor("#66388E3C"))
-    dependents_color: QColor = field(default_factory=lambda: QColor("#66F57C00"))
+    dependencies_color: QColor = field(default_factory=lambda: QColor("#4DFDD835"))
+    dependents_color: QColor = field(default_factory=lambda: QColor("#4D8E24AA"))
 
 
 class HighlightDelegate(QStyledItemDelegate):

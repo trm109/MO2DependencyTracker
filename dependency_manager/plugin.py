@@ -18,10 +18,10 @@ from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME, DependencyStor
 # ModList::IndexRole in MO2: the ModInfo index of the row, valid for every proxy level.
 MODLIST_INDEX_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 
-DEFAULT_DEPENDENCIES_COLOR = "#66388E3C"
-DEFAULT_DEPENDENTS_COLOR = "#66F57C00"
+DEFAULT_DEPENDENCIES_COLOR = "#4DFDD835"  # faded yellow
+DEFAULT_DEPENDENTS_COLOR = "#4D8E24AA"  # faded purple
 # The highlight is drawn over the finished row, so a fully opaque color would hide the text.
-OVERLAY_ALPHA_FOR_OPAQUE_COLORS = 102
+OVERLAY_ALPHA_FOR_OPAQUE_COLORS = 77
 PROMPT_LIST_LIMIT = 25
 
 # MO2 fires one "removed" notification per mod while deleting a multi-selection;
@@ -228,6 +228,8 @@ class DependencyManagerPlugin(mobase.IPlugin):
         submenu.addSeparator()
         add("Show Dependencies...", self.show_dependencies)
         add("Show Dependents...", self.show_dependents)
+        submenu.addSeparator()
+        add("Clear All Data...", self.clear_all_data)
         menu.addSeparator()
         menu.addMenu(submenu)
 
@@ -251,6 +253,23 @@ class DependencyManagerPlugin(mobase.IPlugin):
 
     def show_dependents(self, name: str) -> None:
         self._show_relations(name, KEY_DEPENDENTS)
+
+    def clear_all_data(self, _name: str) -> None:
+        """Remove the recorded dependencies and dependents of every mod, after confirmation."""
+        count = len(self._store.mods_with_data())
+        if count == 0:
+            QMessageBox.information(self._main_window, PLUGIN_NAME, "No dependency data is recorded for any mod.")
+            return
+        mods = "1 mod" if count == 1 else f"{count} mods"
+        text = (
+            f"This removes the recorded dependencies and dependents of {mods}, from every mod's "
+            "meta.ini, not only the mod you right-clicked.\n\n"
+            "This cannot be undone. Clear all dependency data?"
+        )
+        if not self._ask(text, default_yes=False):
+            return
+        self._store.clear_all()
+        self._after_change()
 
     def _edit_relations(self, name: str, key: str) -> None:
         store = self._store

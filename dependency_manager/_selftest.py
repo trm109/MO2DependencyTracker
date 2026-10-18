@@ -65,6 +65,7 @@ class SelfTest:
             (self.delete_prompt_yes_verify, 300),
             (self.reconcile_create, 3000),
             (self.reconcile_rename, 1500),
+            (self.clear_all_prompt_no, 300),
             (self.cleanup, 1500),
             (self.cleanup_verify, 300),
         ]
@@ -253,7 +254,7 @@ class SelfTest:
                 return
             texts = [a.text() for a in action.menu().actions() if not a.isSeparator()]
             self.check(
-                texts == ["Set Dependencies...", "Set Dependents...", "Show Dependencies...", "Show Dependents..."],
+                texts == ["Set Dependencies...", "Set Dependents...", "Show Dependencies...", "Show Dependents...", "Clear All Data..."],
                 f"submenu entries: {texts}",
             )
 
@@ -545,6 +546,19 @@ class SelfTest:
         finally:
             self.org.setPluginSetting(PLUGIN_NAME, "prompt_on_delete", True)
         self.org.refresh()
+
+    def clear_all_prompt_no(self) -> None:
+        def inspect(box: QMessageBox) -> None:
+            text = box.text()
+            self.check(
+                "Clear all dependency data?" in text and "every mod" in text,
+                f"clear-all prompt names the scope:\n{text}",
+            )
+            box.button(QMessageBox.StandardButton.No).click()
+
+        self.expect_modal(QMessageBox, inspect, "prompt_clear_all")
+        self.plugin.clear_all_data(E2)
+        self.check(self.store.direct(F, KEY_DEPENDENCIES) == [E2], "data intact after answering No to clear-all")
 
     def cleanup(self) -> None:
         self.org.setPluginSetting(PLUGIN_NAME, "prompt_on_delete", False)
