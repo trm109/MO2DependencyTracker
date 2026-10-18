@@ -1,0 +1,652 @@
+"""The MO2 plugin object: wires MO2 events to the store, the dialogs and the mod list view."""
+
+from __future__ import annotations
+
+from typing import Callable, Iterable
+
+import mobase
+from PyQt6.QtCore import QModelIndex, Qt, QTimer
+from PyQt6.QtGui import QAction, QColor
+from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QMessageBox, QTreeView
+
+from .dialogs import ModListDialog, ModRow
+from .highlight import Highlighter, HighlightSettings
+from .log import info as log_info, warning as log_warning
+from .menu import ContextMenuHook
+from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME, DependencyStore, Relation
+
+# ModList::IndexRole in MO2: the ModInfo index of the row, valid for every proxy level.
+MODLIST_INDEX_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+DEFAULT_DEPENDENCIES_COLOR = "#66388E3C"
+DEFAULT_DEPENDENTS_COLOR = "#66F57C00"
+# The highlight is drawn over the finished row, so a fully opaque color would hide the text.
+OVERLAY_ALPHA_FOR_OPAQUE_COLORS = 102
+PROMPT_LIST_LIMIT = 25
+
+# MO2 fires one "removed" notification per mod while deleting a multi-selection;
+# waiting briefly lets the whole batch arrive before dependents are evaluated.
+REMOVAL_SETTLE_MS = 250
+
+
+class DependencyManagerPlugin(mobase.IPlugin):
+    def __init__(self):
+        super().__init__()
+        self._organizer: mobase.IOrganizer | None = None
+        self._store: DependencyStore | None = None
+        self._main_window: QMainWindow | None = None
+        self._view: QTreeView | None = None
+        self._highlighter: Highlighter | None = None
+        self._menu_hook: ContextMenuHook | None = None
+        self._highlight_settings = HighlightSettings()
+
+        self._was_active: dict[str, bool] = {}
+        self._pending_disabled: set[str] = set()
+        self._disabled_timer_armed = False
+        self._pending_enabled: set[str] = set()
+        self._enabled_timer_armed = False
+        self._pending_removed: set[str] = set()
+        self._removed_timer_armed = False
+        self._own_removal_active = False
+        self._own_removed: set[str] = set()
+        self._suppress_state_events = False
+        self._auto_accept_confirm = False
+        self._reconcile_scheduled = False
+
+    # ------------------------------------------------------------ IPlugin
+
+    def init(self, organizer: mobase.IOrganizer) -> bool:
+        self._organizer = organizer
+        self._store = DependencyStore(organizer)
+        organizer.onUserInterfaceInitialized(self._on_ui_initialized)
+        organizer.onProfileChanged(self._on_profile_changed)
+        organizer.onPluginSettingChanged(self._on_plugin_setting_changed)
+        mods = organizer.modList()
+        mods.onModStateChanged(self._on_mod_state_changed)
+        mods.onModRemoved(self._on_mod_removed)
+        mods.onModInstalled(self._on_mod_installed)
+        return True
+
+    def name(self) -> str:
+        return PLUGIN_NAME
+
+    def localizedName(self) -> str:
+        return PLUGIN_NAME
+
+    def author(self) -> str:
+        return "hakasapl"
+
+    def description(self) -> str:
+        return (
+            "Records which mods depend on which in their meta.ini files, highlights those "
+            "relations in the mod list, offers to enable the dependencies of a mod that is "
+            "enabled, and offers to disable or delete dependent mods when a mod they rely on "
+            "is disabled or deleted."
+        )
+
+    def version(self) -> mobase.VersionInfo:
+        return mobase.VersionInfo(1, 0, 0, mobase.ReleaseType.FINAL)
+
+    def settings(self) -> list[mobase.PluginSetting]:
+        return [
+            mobase.PluginSetting(
+                "highlight_enabled",
+                "Highlight the dependencies and dependents of the selected mod(s) in the mod list.",
+                True,
+            ),
+            mobase.PluginSetting(
+                "highlight_transitive",
+                "Also highlight indirect relations (dependencies of dependencies, and so on).",
+                True,
+            ),
+            mobase.PluginSetting(
+                "dependencies_color",
+                "Color for mods the selected mod depends on (#RRGGBB or #AARRGGBB).",
+                DEFAULT_DEPENDENCIES_COLOR,
+            ),
+            mobase.PluginSetting(
+                "dependents_color",
+                "Color for mods that depend on the selected mod (#RRGGBB or #AARRGGBB).",
+                DEFAULT_DEPENDENTS_COLOR,
+            ),
+            mobase.PluginSetting(
+                "prompt_on_enable",
+                "When a mod is enabled, offer to enable the mods it depends on.",
+                True,
+            ),
+            mobase.PluginSetting(
+                "prompt_on_disable",
+                "When a mod is disabled, offer to disable the mods that depend on it.",
+                True,
+            ),
+            mobase.PluginSetting(
+                "prompt_on_delete",
+                "When a mod is deleted, offer to delete the mods that depend on it.",
+                True,
+            ),
+        ]
+
+    # ----------------------------------------------------------- settings
+
+    def _setting(self, key: str):
+        try:
+            return self._organizer.pluginSetting(PLUGIN_NAME, key)
+        except Exception:
+            return None
+
+    def _flag(self, key: str, default: bool = True) -> bool:
+        value = self._setting(key)
+        return default if value is None else bool(value)
+
+    def _load_settings(self) -> None:
+        def color(key: str, fallback: str) -> QColor:
+            raw = self._setting(key)
+            parsed = QColor(str(raw).strip()) if raw else QColor()
+            if not parsed.isValid():
+                parsed = QColor(fallback)
+            if parsed.alpha() == 255:
+                parsed.setAlpha(OVERLAY_ALPHA_FOR_OPAQUE_COLORS)
+            return parsed
+
+        self._highlight_settings = HighlightSettings(
+            enabled=self._flag("highlight_enabled"),
+            transitive=self._flag("highlight_transitive"),
+            dependencies_color=color("dependencies_color", DEFAULT_DEPENDENCIES_COLOR),
+            dependents_color=color("dependents_color", DEFAULT_DEPENDENTS_COLOR),
+        )
+
+    def _on_plugin_setting_changed(self, plugin_name: str, key: str, old, new) -> None:
+        if plugin_name != PLUGIN_NAME:
+            return
+        try:
+            self._load_settings()
+            if self._highlighter is not None:
+                self._highlighter.refresh()
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] failed to apply setting '{key}': {exc!r}")
+
+    # ---------------------------------------------------------- UI set-up
+
+    def _on_ui_initialized(self, main_window: QMainWindow) -> None:
+        try:
+            self._main_window = main_window
+            self._load_settings()
+            view = main_window.findChild(QTreeView, "modList")
+            if view is None:
+                log_warning(f"[{PLUGIN_NAME}] mod list view not found; context menu and highlighting are unavailable")
+            else:
+                self._view = view
+                self._highlighter = Highlighter(
+                    view, self._store, lambda: self._highlight_settings, self._mod_name_for_index
+                )
+                self._menu_hook = ContextMenuHook(view, self._mod_name_for_index, self._populate_menu)
+            self._rebuild_active_cache()
+            self._schedule_reconcile()
+            log_info(f"[{PLUGIN_NAME}] initialized")
+            self._maybe_start_selftest()
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] UI initialization failed: {exc!r}")
+
+    def _maybe_start_selftest(self) -> None:
+        """Developer aid: run the scripted self-test when DEPENDENCY_MANAGER_SELFTEST names an output folder."""
+        import os
+
+        out_dir = os.environ.get("DEPENDENCY_MANAGER_SELFTEST")
+        if not out_dir or self._view is None:
+            return
+        from ._selftest import SelfTest
+
+        self._selftest = SelfTest(self, out_dir)
+        self._selftest.start()
+
+    def _mod_name_for_index(self, index: QModelIndex) -> str | None:
+        """Internal mod name for a mod list view index (any proxy level)."""
+        try:
+            mod_index = index.data(MODLIST_INDEX_ROLE)
+            if isinstance(mod_index, int) and not isinstance(mod_index, bool):
+                names = self._organizer.modList().allMods()
+                if 0 <= mod_index < len(names):
+                    return names[mod_index]
+        except Exception:
+            pass
+        display = index.siblingAtColumn(0).data(Qt.ItemDataRole.DisplayRole)
+        return display if isinstance(display, str) and display else None
+
+    def _populate_menu(self, menu: QMenu, name: str) -> None:
+        if not self._store.is_eligible_name(name):
+            return  # separators, overwrite, backups and unmanaged mods get no entry
+        submenu = QMenu("Manage Dependencies", menu)
+
+        def add(text: str, handler: Callable[[str], None]) -> None:
+            action = QAction(text, submenu)
+            # Run after the context menu has fully closed.
+            action.triggered.connect(lambda *_: QTimer.singleShot(0, lambda: self._run(handler, name)))
+            submenu.addAction(action)
+
+        add("Set Dependencies...", self.set_dependencies)
+        add("Set Dependents...", self.set_dependents)
+        submenu.addSeparator()
+        add("Show Dependencies...", self.show_dependencies)
+        add("Show Dependents...", self.show_dependents)
+        menu.addSeparator()
+        menu.addMenu(submenu)
+
+    def _run(self, handler: Callable[[str], None], name: str) -> None:
+        try:
+            handler(name)
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] {handler.__name__} failed for '{name}': {exc!r}")
+            QMessageBox.warning(self._main_window, PLUGIN_NAME, f"The operation failed:\n{exc}")
+
+    # ------------------------------------------------------------ dialogs
+
+    def set_dependencies(self, name: str) -> None:
+        self._edit_relations(name, KEY_DEPENDENCIES)
+
+    def set_dependents(self, name: str) -> None:
+        self._edit_relations(name, KEY_DEPENDENTS)
+
+    def show_dependencies(self, name: str) -> None:
+        self._show_relations(name, KEY_DEPENDENCIES)
+
+    def show_dependents(self, name: str) -> None:
+        self._show_relations(name, KEY_DEPENDENTS)
+
+    def _edit_relations(self, name: str, key: str) -> None:
+        store = self._store
+        editing_dependencies = key == KEY_DEPENDENCIES
+        current = {n.lower() for n in store.resolved_direct(name, key)}
+        # Anything on the opposite side of the graph would close a cycle.
+        blocked = store.closure([name], KEY_DEPENDENTS if editing_dependencies else KEY_DEPENDENCIES)
+
+        rows: list[ModRow] = []
+        for other in store.eligible_mods_by_priority():
+            lowered = other.lower()
+            if lowered == name.lower():
+                continue
+            reason = ""
+            if lowered in blocked and lowered not in current:
+                relation = blocked[lowered]
+                through = f' (through "{relation.via}")' if relation.via else ""
+                if editing_dependencies:
+                    reason = f'"{other}" already depends on "{name}"{through}, so it cannot also be a dependency of it.'
+                else:
+                    reason = f'"{name}" already depends on "{other}"{through}, so it cannot also be a dependent of it.'
+            rows.append(
+                ModRow(
+                    other,
+                    store.priority(other),
+                    checked=lowered in current,
+                    blocked_reason=reason,
+                )
+            )
+
+        if editing_dependencies:
+            title = f"Set Dependencies - {name}"
+            heading = (
+                f'Check every mod that "{name}" requires. '
+                f'Greyed-out mods already depend on "{name}" and cannot be selected.'
+            )
+        else:
+            title = f"Set Dependents - {name}"
+            heading = (
+                f'Check every mod that requires "{name}". '
+                f'Greyed-out mods are already required by "{name}" and cannot be selected.'
+            )
+        dialog = ModListDialog(self._main_window, title, heading, rows, checkable=True)
+        if not dialog.exec():
+            return
+        store.set_direct(name, key, dialog.checked_names())
+        self._after_change()
+
+    def _show_relations(self, name: str, key: str) -> None:
+        relations = self._store.closure([name], key)
+        showing_dependencies = key == KEY_DEPENDENCIES
+        if not relations:
+            what = "dependencies" if showing_dependencies else "dependents"
+            QMessageBox.information(self._main_window, PLUGIN_NAME, f'"{name}" has no recorded {what}.')
+            self._after_change()
+            return
+        rows = [
+            ModRow(
+                rel.name,
+                self._store.priority(rel.name),
+                note="Direct" if rel.direct else f"Via {rel.via}",
+            )
+            for rel in self._by_priority(relations.values())
+        ]
+        if showing_dependencies:
+            title = f"Dependencies - {name}"
+            heading = f'Mods that "{name}" depends on, directly or indirectly:'
+        else:
+            title = f"Dependents - {name}"
+            heading = f'Mods that depend on "{name}", directly or indirectly:'
+        ModListDialog(self._main_window, title, heading, rows, checkable=False, note_header="Relation").exec()
+        self._after_change()
+
+    # ------------------------------------- enabling / disabling a mod
+
+    def _on_mod_state_changed(self, states: dict[str, mobase.ModState]) -> None:
+        try:
+            newly_disabled: list[str] = []
+            newly_enabled: list[str] = []
+            for name, state in states.items():
+                active = bool(int(state) & int(mobase.ModState.ACTIVE))
+                was_active = self._was_active.get(name.lower(), True)
+                self._was_active[name.lower()] = active
+                if self._suppress_state_events or was_active == active:
+                    continue  # the plugin's own change, or no change of the ACTIVE flag
+                if active:
+                    newly_enabled.append(name)
+                else:
+                    newly_disabled.append(name)
+            if newly_disabled and self._flag("prompt_on_disable"):
+                self._pending_disabled.update(newly_disabled)
+                if not self._disabled_timer_armed:
+                    self._disabled_timer_armed = True
+                    QTimer.singleShot(0, self._process_disabled)
+            if newly_enabled and self._flag("prompt_on_enable"):
+                self._pending_enabled.update(newly_enabled)
+                if not self._enabled_timer_armed:
+                    self._enabled_timer_armed = True
+                    QTimer.singleShot(0, self._process_enabled)
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] state change handling failed: {exc!r}")
+
+    def _process_disabled(self) -> None:
+        self._disabled_timer_armed = False
+        pending, self._pending_disabled = self._pending_disabled, set()
+        try:
+            store = self._store
+            canon = store.canonical_names()
+            # A mod being deleted is disabled first; the removal handler deals with that case.
+            roots = [canon[n.lower()] for n in pending if n.lower() in canon and not store.is_active(canon[n.lower()])]
+            roots = [r for r in roots if r.lower() not in {p.lower() for p in self._pending_removed}]
+            if not roots:
+                return
+            roots_l = {r.lower() for r in roots}
+            dependents = [
+                rel
+                for rel in self._by_priority(store.closure(roots, KEY_DEPENDENTS).values())
+                if rel.name.lower() not in roots_l and store.is_active(rel.name)
+            ]
+            if not dependents:
+                return
+            subject = self._quote_names(roots)
+            text = (
+                f"The following mods depend on {subject} (directly or indirectly) and are still enabled:\n\n"
+                f"{self._format_relations(dependents, single_root=len(roots) == 1)}\n\n"
+                "Would you like to disable them also?"
+            )
+            if not self._ask(text, default_yes=True):
+                return
+            names = [rel.name for rel in dependents]
+            self._suppress_state_events = True
+            try:
+                self._organizer.modList().setActive(names, False)
+            finally:
+                self._suppress_state_events = False
+            for n in names:
+                self._was_active[n.lower()] = False
+            log_info(f"[{PLUGIN_NAME}] disabled {len(names)} dependent mod(s) of {subject}")
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] disabling dependents failed: {exc!r}")
+        finally:
+            self._after_change()
+
+    def _process_enabled(self) -> None:
+        self._enabled_timer_armed = False
+        pending, self._pending_enabled = self._pending_enabled, set()
+        try:
+            store = self._store
+            canon = store.canonical_names()
+            roots = [canon[n.lower()] for n in pending if n.lower() in canon and store.is_active(canon[n.lower()])]
+            roots = store.sorted_by_priority(roots)
+            if not roots:
+                return
+            roots_l = {r.lower() for r in roots}
+            dependencies = [
+                rel
+                for rel in self._by_priority(store.closure(roots, KEY_DEPENDENCIES).values())
+                if rel.name.lower() not in roots_l and not store.is_active(rel.name)
+            ]
+            if not dependencies:
+                return
+            subject = self._quote_names(roots)
+            text = (
+                f"{subject} {'depends' if len(roots) == 1 else 'depend'} on the following mods "
+                "(directly or indirectly), which are disabled:\n\n"
+                f"{self._format_relations(dependencies, single_root=len(roots) == 1, multi_root_note='required by')}\n\n"
+                "Would you like to enable them also?"
+            )
+            if not self._ask(text, default_yes=True):
+                return
+            names = [rel.name for rel in dependencies]
+            self._suppress_state_events = True
+            try:
+                self._organizer.modList().setActive(names, True)
+            finally:
+                self._suppress_state_events = False
+            for n in names:
+                self._was_active[n.lower()] = True
+            log_info(f"[{PLUGIN_NAME}] enabled {len(names)} dependency mod(s) of {subject}")
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] enabling dependencies failed: {exc!r}")
+        finally:
+            self._after_change()
+
+    # -------------------------------------------------- deleting a mod
+
+    def _on_mod_removed(self, name: str) -> None:
+        try:
+            self._was_active.pop(name.lower(), None)
+            if self._own_removal_active:
+                self._own_removed.add(name)
+                return
+            self._pending_removed.add(name)
+            if not self._removed_timer_armed:
+                self._removed_timer_armed = True
+                QTimer.singleShot(REMOVAL_SETTLE_MS, self._process_removed)
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] removal handling failed: {exc!r}")
+
+    def _process_removed(self) -> None:
+        self._removed_timer_armed = False
+        pending, self._pending_removed = self._pending_removed, set()
+        removed: set[str] = set()
+        try:
+            store = self._store
+            canon = store.canonical_names()
+            removed = {n for n in pending if n.lower() not in canon}
+            if not removed:
+                return
+            dependents = self._by_priority(store.dependents_of_missing(removed).values())
+            if dependents and self._flag("prompt_on_delete") and self._source_model() is not None:
+                subject = self._quote_names(sorted(removed, key=str.lower))
+                text = (
+                    f"{subject} {'has' if len(removed) == 1 else 'have'} been deleted. "
+                    f"The following mods depend on {'it' if len(removed) == 1 else 'them'} (directly or indirectly):\n\n"
+                    f"{self._format_relations(dependents, single_root=len(removed) == 1)}\n\n"
+                    "Would you like to delete them also?\n\n"
+                    f"If you answer No, their dependency on {subject} is removed and they are kept."
+                )
+                if self._ask(text, default_yes=False):
+                    failed = self._delete_mods([rel.name for rel in dependents])
+                    removed |= self._own_removed
+                    if failed:
+                        QMessageBox.warning(
+                            self._main_window,
+                            PLUGIN_NAME,
+                            "These mods could not be deleted:\n\n" + "\n".join(f"    •  {n}" for n in failed),
+                        )
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] handling of deleted mod(s) failed: {exc!r}")
+        finally:
+            try:
+                if removed:
+                    self._store.purge(removed)
+            except Exception as exc:
+                log_warning(f"[{PLUGIN_NAME}] purging references to deleted mods failed: {exc!r}")
+            self._after_change()
+
+    def _delete_mods(self, names: list[str]) -> list[str]:
+        """Delete mods through MO2's own removal routine. Returns the names that failed."""
+        failed: list[str] = []
+        self._own_removal_active = True
+        self._own_removed = set()
+        self._suppress_state_events = True
+        try:
+            for name in names:
+                if self._organizer.modList().getMod(name) is None:
+                    continue  # already gone, e.g. removed together with an earlier one
+                if not self._remove_mod_via_model(name):
+                    failed.append(name)
+        finally:
+            self._own_removal_active = False
+            self._suppress_state_events = False
+        if self._own_removed:
+            log_info(f"[{PLUGIN_NAME}] deleted dependent mod(s): {sorted(self._own_removed, key=str.lower)}")
+        return failed
+
+    def _source_model(self):
+        """The underlying ModList model behind the view's proxy chain."""
+        model = self._view.model() if self._view is not None else None
+        while model is not None:
+            source_getter = getattr(model, "sourceModel", None)
+            if source_getter is None:
+                break
+            source = source_getter()
+            if source is None:
+                break
+            model = source
+        return model
+
+    def _remove_mod_via_model(self, name: str) -> bool:
+        """Remove one mod the way MO2 itself does it (``ModList::removeRows``).
+
+        The public ``IModList.removeMod`` skips the model's row-removal
+        signals and the profile bookkeeping, which leaves the mod list view
+        inconsistent. Going through the model is the supported path; it shows
+        MO2's own per-mod confirmation, which is accepted automatically since
+        the user already agreed to the deletion.
+        """
+        model = self._source_model()
+        if model is None:
+            return False
+        row = self._row_for_mod(model, name)
+        if row < 0:
+            return False
+        self._auto_accept_confirm = True
+        QTimer.singleShot(0, self._auto_accept_pending_confirm)
+        try:
+            model.removeRow(row)
+        finally:
+            self._auto_accept_confirm = False
+        return self._organizer.modList().getMod(name) is None
+
+    def _auto_accept_pending_confirm(self) -> None:
+        if not self._auto_accept_confirm:
+            return
+        widget = QApplication.activeModalWidget()
+        if isinstance(widget, QMessageBox):
+            yes = widget.button(QMessageBox.StandardButton.Yes)
+            if yes is not None:
+                yes.click()
+
+    def _row_for_mod(self, model, name: str) -> int:
+        lowered = name.lower()
+        row_count = model.rowCount()
+
+        def matches(row: int) -> bool:
+            display = model.index(row, 0).data(Qt.ItemDataRole.DisplayRole)
+            return isinstance(display, str) and display.lower() == lowered
+
+        names = list(self._organizer.modList().allMods())
+        for row, candidate in enumerate(names):
+            if candidate.lower() == lowered and row < row_count and matches(row):
+                return row
+        for row in range(row_count):
+            if matches(row):
+                return row
+        return -1
+
+    # ---------------------------------------------------------- bookkeeping
+
+    def _on_mod_installed(self, mod: mobase.IModInterface) -> None:
+        try:
+            name = mod.name()
+            self._was_active[name.lower()] = self._store.is_active(name)
+        except Exception:
+            pass
+
+    def _on_profile_changed(self, old_profile, new_profile) -> None:
+        self._pending_disabled.clear()
+        self._pending_enabled.clear()
+        QTimer.singleShot(0, self._rebuild_active_cache)
+
+    def _rebuild_active_cache(self) -> None:
+        try:
+            mods = self._organizer.modList()
+            self._was_active = {
+                n.lower(): bool(int(mods.state(n)) & int(mobase.ModState.ACTIVE)) for n in mods.allMods()
+            }
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] could not read mod states: {exc!r}")
+
+    def _after_change(self) -> None:
+        if self._highlighter is not None:
+            self._highlighter.refresh()
+        if self._store.dangling_seen:
+            self._schedule_reconcile()
+
+    def _schedule_reconcile(self) -> None:
+        if self._reconcile_scheduled:
+            return
+        self._reconcile_scheduled = True
+        QTimer.singleShot(500, self._reconcile)
+
+    def _reconcile(self) -> None:
+        self._reconcile_scheduled = False
+        try:
+            if self._store.reconcile() and self._highlighter is not None:
+                self._highlighter.refresh()
+        except Exception as exc:
+            log_warning(f"[{PLUGIN_NAME}] reconcile failed: {exc!r}")
+
+    # -------------------------------------------------------------- helpers
+
+    def _by_priority(self, relations: Iterable[Relation]) -> list[Relation]:
+        return sorted(relations, key=lambda rel: (self._store.priority(rel.name), rel.name.lower()))
+
+    @staticmethod
+    def _quote_names(names: Iterable[str]) -> str:
+        quoted = [f'"{n}"' for n in names]
+        if len(quoted) <= 1:
+            return "".join(quoted)
+        return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+    @staticmethod
+    def _format_relations(relations: list[Relation], single_root: bool, multi_root_note: str = "depends on") -> str:
+        """One bullet per relation. With several roots, direct relations name theirs: "(<multi_root_note> <root>)"."""
+        lines: list[str] = []
+        for rel in relations[:PROMPT_LIST_LIMIT]:
+            suffix = ""
+            if not rel.direct:
+                suffix = f"  (via {rel.via})"
+            elif not single_root:
+                suffix = f"  ({multi_root_note} {rel.root})"
+            lines.append(f"    •  {rel.name}{suffix}")
+        if len(relations) > PROMPT_LIST_LIMIT:
+            lines.append(f"    …  and {len(relations) - PROMPT_LIST_LIMIT} more")
+        return "\n".join(lines)
+
+    def _ask(self, text: str, *, default_yes: bool) -> bool:
+        box = QMessageBox(self._main_window)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(PLUGIN_NAME)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes if default_yes else QMessageBox.StandardButton.No)
+        box.exec()
+        return box.standardButton(box.clickedButton()) == QMessageBox.StandardButton.Yes

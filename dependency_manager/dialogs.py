@@ -1,0 +1,186 @@
+"""Dialogs: a filterable, optionally checkable list of mods in priority order."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from PyQt6.QtCore import QModelIndex, QSortFilterProxyModel, Qt
+from PyQt6.QtGui import QStandardItem, QStandardItemModel
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+@dataclass
+class ModRow:
+    name: str
+    priority: int
+    note: str = ""
+    """Extra text shown in a trailing column (e.g. "Direct" / "Via X")."""
+    checked: bool = False
+    blocked_reason: str = ""
+    """When set, the row cannot be checked and the text is shown as a tooltip."""
+
+
+class _ModFilterProxy(QSortFilterProxyModel):
+    """Matches every whitespace-separated token of the filter against the mod name."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._tokens: list[str] = []
+        self.checked_only = False
+
+    def set_filter_text(self, text: str) -> None:
+        self._tokens = [t for t in text.lower().split() if t]
+        self.invalidateFilter()
+
+    def set_checked_only(self, enabled: bool) -> None:
+        self.checked_only = enabled
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:  # noqa: N802
+        try:
+            model = self.sourceModel()
+            item = model.item(source_row, 0)
+            if item is None:
+                return False
+            if self.checked_only and item.checkState() != Qt.CheckState.Checked:
+                return False
+            if not self._tokens:
+                return True
+            haystack = item.text().lower()
+            return all(token in haystack for token in self._tokens)
+        except Exception:
+            return True
+
+
+class ModListDialog(QDialog):
+    """A searchable list of mods in priority order, with or without checkboxes.
+
+    With ``checkable=True`` the dialog is an editor: it ends with OK/Cancel
+    and :meth:`checked_names` returns the selection. Otherwise it is a plain
+    viewer with a Close button.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        title: str,
+        heading: str,
+        rows: list[ModRow],
+        *,
+        checkable: bool,
+        note_header: str = "",
+    ):
+        super().__init__(parent)
+        self._checkable = checkable
+        self.setWindowTitle(title)
+        self.setMinimumSize(560, 520)
+        self.resize(640, 680)
+
+        headers = ["Mod", "Priority"]
+        if note_header:
+            headers.append(note_header)
+        self._model = QStandardItemModel(0, len(headers), self)
+        self._model.setHorizontalHeaderLabels(headers)
+
+        for row in rows:
+            name_item = QStandardItem(row.name)
+            name_item.setEditable(False)
+            if checkable:
+                name_item.setCheckable(True)
+                name_item.setCheckState(Qt.CheckState.Checked if row.checked else Qt.CheckState.Unchecked)
+                if row.blocked_reason:
+                    name_item.setEnabled(False)
+                    name_item.setToolTip(row.blocked_reason)
+            items = [name_item, QStandardItem(str(row.priority))]
+            if note_header:
+                items.append(QStandardItem(row.note))
+            for item in items[1:]:
+                item.setEditable(False)
+                if checkable and row.blocked_reason:
+                    item.setEnabled(False)
+                    item.setToolTip(row.blocked_reason)
+            items[1].setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self._model.appendRow(items)
+
+        self._proxy = _ModFilterProxy(self)
+        self._proxy.setSourceModel(self._model)
+
+        layout = QVBoxLayout(self)
+
+        heading_label = QLabel(heading, self)
+        heading_label.setWordWrap(True)
+        layout.addWidget(heading_label)
+
+        filter_row = QHBoxLayout()
+        self._filter = QLineEdit(self)
+        self._filter.setPlaceholderText("Filter mods...")
+        self._filter.setClearButtonEnabled(True)
+        self._filter.textChanged.connect(self._proxy.set_filter_text)
+        filter_row.addWidget(self._filter, 1)
+        if checkable:
+            self._checked_only = QCheckBox("Show selected only", self)
+            self._checked_only.toggled.connect(self._proxy.set_checked_only)
+            filter_row.addWidget(self._checked_only)
+        layout.addLayout(filter_row)
+
+        self._view = QTreeView(self)
+        self._view.setModel(self._proxy)
+        self._view.setRootIsDecorated(False)
+        self._view.setItemsExpandable(False)
+        self._view.setUniformRowHeights(True)
+        self._view.setAllColumnsShowFocus(True)
+        self._view.setAlternatingRowColors(True)
+        self._view.setSortingEnabled(False)
+        self._view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        header = self._view.header()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in range(1, len(headers)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        header.setStretchLastSection(False)
+        layout.addWidget(self._view, 1)
+
+        self._summary = QLabel(self)
+        layout.addWidget(self._summary)
+
+        if checkable:
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self)
+            buttons.accepted.connect(self.accept)
+            buttons.rejected.connect(self.reject)
+            self._model.itemChanged.connect(lambda _item: self._update_summary())
+        else:
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+            buttons.rejected.connect(self.reject)
+            buttons.clicked.connect(lambda _button: self.reject())
+        layout.addWidget(buttons)
+
+        self._update_summary()
+        self._filter.setFocus()
+
+    def _update_summary(self) -> None:
+        total = self._model.rowCount()
+        if self._checkable:
+            checked = len(self.checked_names())
+            self._summary.setText(f"{checked} of {total} mods selected")
+        else:
+            self._summary.setText(f"{total} mod{'s' if total != 1 else ''}")
+
+    def checked_names(self) -> list[str]:
+        result: list[str] = []
+        for row in range(self._model.rowCount()):
+            item = self._model.item(row, 0)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                result.append(item.text())
+        return result
