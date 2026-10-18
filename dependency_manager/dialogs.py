@@ -21,6 +21,9 @@ from PyQt6.QtWidgets import (
 )
 
 
+from .i18n import tr
+
+
 @dataclass
 class ModRow:
     name: str
@@ -88,7 +91,7 @@ class ModListDialog(QDialog):
         self.setMinimumSize(560, 520)
         self.resize(640, 680)
 
-        headers = ["Mod", "Priority"]
+        headers = [tr("Mod"), tr("Priority")]
         if note_header:
             headers.append(note_header)
         self._model = QStandardItemModel(0, len(headers), self)
@@ -125,12 +128,12 @@ class ModListDialog(QDialog):
 
         filter_row = QHBoxLayout()
         self._filter = QLineEdit(self)
-        self._filter.setPlaceholderText("Filter mods...")
+        self._filter.setPlaceholderText(tr("Filter mods..."))
         self._filter.setClearButtonEnabled(True)
         self._filter.textChanged.connect(self._proxy.set_filter_text)
         filter_row.addWidget(self._filter, 1)
         if checkable:
-            self._checked_only = QCheckBox("Show selected only", self)
+            self._checked_only = QCheckBox(tr("Show selected only"), self)
             self._checked_only.toggled.connect(self._proxy.set_checked_only)
             filter_row.addWidget(self._checked_only)
         layout.addLayout(filter_row)
@@ -173,9 +176,11 @@ class ModListDialog(QDialog):
         total = self._model.rowCount()
         if self._checkable:
             checked = len(self.checked_names())
-            self._summary.setText(f"{checked} of {total} mods selected")
+            self._summary.setText(tr("{checked} of {total} mods selected").format(checked=checked, total=total))
+        elif total == 1:
+            self._summary.setText(tr("1 mod"))
         else:
-            self._summary.setText(f"{total} mod{'s' if total != 1 else ''}")
+            self._summary.setText(tr("{total} mods").format(total=total))
 
     def checked_names(self) -> list[str]:
         result: list[str] = []

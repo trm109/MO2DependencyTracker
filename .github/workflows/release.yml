@@ -1,0 +1,67 @@
+name: Draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the version number
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a version like 1.2.0"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Install Qt Linguist tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-l10n-tools
+
+      - name: Assemble the plugin package
+        run: |
+          set -euo pipefail
+          stage=build/package
+          mkdir -p "$stage/plugins/dependency_manager" "$stage/translations"
+
+          cp dependency_manager/*.py "$stage/plugins/dependency_manager/"
+          rm -f "$stage/plugins/dependency_manager/_selftest.py"
+          sed -i "s/^PLUGIN_VERSION = .*/PLUGIN_VERSION = \"$VERSION\"/" \
+            "$stage/plugins/dependency_manager/plugin.py"
+          grep -q "^PLUGIN_VERSION = \"$VERSION\"" "$stage/plugins/dependency_manager/plugin.py"
+
+          # Compile every translation except the English source file.
+          shopt -s nullglob
+          for ts in translations/dependency_manager_*.ts; do
+            case "$ts" in *_en.ts) continue ;; esac
+            /usr/lib/qt6/bin/lrelease "$ts" -qm "$stage/translations/$(basename "${ts%.ts}").qm"
+          done
+          rmdir "$stage/translations" 2>/dev/null || true
+
+          (cd "$stage" && zip -r "../../DependencyManager-$VERSION.zip" .)
+          unzip -l "DependencyManager-$VERSION.zip"
+
+      - name: Draft the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          tag_name: v${{ inputs.version }}
+          name: Dependency Manager ${{ inputs.version }}
+          generate_release_notes: true
+          body: |
+            Extract `DependencyManager-${{ inputs.version }}.zip` into your Mod Organizer 2 folder
+            (the one containing `ModOrganizer.exe`) and restart MO2.
+          files: DependencyManager-${{ inputs.version }}.zip

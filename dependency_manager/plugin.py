@@ -11,12 +11,16 @@ from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QMessageBox, QTree
 
 from .dialogs import ModListDialog, ModRow
 from .highlight import Highlighter, HighlightSettings
+from .i18n import tr
 from .log import info as log_info, warning as log_warning
 from .menu import ContextMenuHook
 from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME, DependencyStore, Relation
 
 # ModList::IndexRole in MO2: the ModInfo index of the row, valid for every proxy level.
 MODLIST_INDEX_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+# Replaced by the release workflow with the version entered when a release is drafted.
+PLUGIN_VERSION = "1.0.0"
 
 DEFAULT_DEPENDENCIES_COLOR = "#4DFDD835"  # faded yellow
 DEFAULT_DEPENDENTS_COLOR = "#4D8E24AA"  # faded purple
@@ -71,13 +75,13 @@ class DependencyManagerPlugin(mobase.IPlugin):
         return PLUGIN_NAME
 
     def localizedName(self) -> str:
-        return PLUGIN_NAME
+        return tr("Dependency Manager")
 
     def author(self) -> str:
         return "hakasapl"
 
     def description(self) -> str:
-        return (
+        return tr(
             "Records which mods depend on which in their meta.ini files, highlights those "
             "relations in the mod list, offers to enable the dependencies of a mod that is "
             "enabled, and offers to disable or delete dependent mods when a mod they rely on "
@@ -85,43 +89,43 @@ class DependencyManagerPlugin(mobase.IPlugin):
         )
 
     def version(self) -> mobase.VersionInfo:
-        return mobase.VersionInfo(1, 0, 0, mobase.ReleaseType.FINAL)
+        return mobase.VersionInfo(PLUGIN_VERSION)
 
     def settings(self) -> list[mobase.PluginSetting]:
         return [
             mobase.PluginSetting(
                 "highlight_enabled",
-                "Highlight the dependencies and dependents of the selected mod(s) in the mod list.",
+                tr("Highlight the dependencies and dependents of the selected mod(s) in the mod list."),
                 True,
             ),
             mobase.PluginSetting(
                 "highlight_transitive",
-                "Also highlight indirect relations (dependencies of dependencies, and so on).",
+                tr("Also highlight indirect relations (dependencies of dependencies, and so on)."),
                 True,
             ),
             mobase.PluginSetting(
                 "dependencies_color",
-                "Color for mods the selected mod depends on (#RRGGBB or #AARRGGBB).",
+                tr("Color for mods the selected mod depends on (#RRGGBB or #AARRGGBB)."),
                 DEFAULT_DEPENDENCIES_COLOR,
             ),
             mobase.PluginSetting(
                 "dependents_color",
-                "Color for mods that depend on the selected mod (#RRGGBB or #AARRGGBB).",
+                tr("Color for mods that depend on the selected mod (#RRGGBB or #AARRGGBB)."),
                 DEFAULT_DEPENDENTS_COLOR,
             ),
             mobase.PluginSetting(
                 "prompt_on_enable",
-                "When a mod is enabled, offer to enable the mods it depends on.",
+                tr("When a mod is enabled, offer to enable the mods it depends on."),
                 True,
             ),
             mobase.PluginSetting(
                 "prompt_on_disable",
-                "When a mod is disabled, offer to disable the mods that depend on it.",
+                tr("When a mod is disabled, offer to disable the mods that depend on it."),
                 True,
             ),
             mobase.PluginSetting(
                 "prompt_on_delete",
-                "When a mod is deleted, offer to delete the mods that depend on it.",
+                tr("When a mod is deleted, offer to delete the mods that depend on it."),
                 True,
             ),
         ]
@@ -215,7 +219,7 @@ class DependencyManagerPlugin(mobase.IPlugin):
     def _populate_menu(self, menu: QMenu, name: str) -> None:
         if not self._store.is_eligible_name(name):
             return  # separators, overwrite, backups and unmanaged mods get no entry
-        submenu = QMenu("Manage Dependencies", menu)
+        submenu = QMenu(tr("Manage Dependencies"), menu)
 
         def add(text: str, handler: Callable[[str], None]) -> None:
             action = QAction(text, submenu)
@@ -223,13 +227,13 @@ class DependencyManagerPlugin(mobase.IPlugin):
             action.triggered.connect(lambda *_: QTimer.singleShot(0, lambda: self._run(handler, name)))
             submenu.addAction(action)
 
-        add("Set Dependencies...", self.set_dependencies)
-        add("Set Dependents...", self.set_dependents)
+        add(tr("Set Dependencies..."), self.set_dependencies)
+        add(tr("Set Dependents..."), self.set_dependents)
         submenu.addSeparator()
-        add("Show Dependencies...", self.show_dependencies)
-        add("Show Dependents...", self.show_dependents)
+        add(tr("Show Dependencies..."), self.show_dependencies)
+        add(tr("Show Dependents..."), self.show_dependents)
         submenu.addSeparator()
-        add("Clear All Data...", self.clear_all_data)
+        add(tr("Clear All Data..."), self.clear_all_data)
         menu.addSeparator()
         menu.addMenu(submenu)
 
@@ -238,7 +242,9 @@ class DependencyManagerPlugin(mobase.IPlugin):
             handler(name)
         except Exception as exc:
             log_warning(f"[{PLUGIN_NAME}] {handler.__name__} failed for '{name}': {exc!r}")
-            QMessageBox.warning(self._main_window, PLUGIN_NAME, f"The operation failed:\n{exc}")
+            QMessageBox.warning(
+                self._main_window, self.localizedName(), tr("The operation failed:\n{error}").format(error=exc)
+            )
 
     # ------------------------------------------------------------ dialogs
 
@@ -258,14 +264,16 @@ class DependencyManagerPlugin(mobase.IPlugin):
         """Remove the recorded dependencies and dependents of every mod, after confirmation."""
         count = len(self._store.mods_with_data())
         if count == 0:
-            QMessageBox.information(self._main_window, PLUGIN_NAME, "No dependency data is recorded for any mod.")
+            QMessageBox.information(
+                self._main_window, self.localizedName(), tr("No dependency data is recorded for any mod.")
+            )
             return
-        mods = "1 mod" if count == 1 else f"{count} mods"
-        text = (
-            f"This removes the recorded dependencies and dependents of {mods}, from every mod's "
+        mods = tr("1 mod") if count == 1 else tr("{count} mods").format(count=count)
+        text = tr(
+            "This removes the recorded dependencies and dependents of {mods}, from every mod's "
             "meta.ini, not only the mod you right-clicked.\n\n"
             "This cannot be undone. Clear all dependency data?"
-        )
+        ).format(mods=mods)
         if not self._ask(text, default_yes=False):
             return
         self._store.clear_all()
@@ -286,11 +294,15 @@ class DependencyManagerPlugin(mobase.IPlugin):
             reason = ""
             if lowered in blocked and lowered not in current:
                 relation = blocked[lowered]
-                through = f' (through "{relation.via}")' if relation.via else ""
+                through = tr(' (through "{via}")').format(via=relation.via) if relation.via else ""
                 if editing_dependencies:
-                    reason = f'"{other}" already depends on "{name}"{through}, so it cannot also be a dependency of it.'
+                    reason = tr(
+                        '"{other}" already depends on "{name}"{through}, so it cannot also be a dependency of it.'
+                    ).format(other=other, name=name, through=through)
                 else:
-                    reason = f'"{name}" already depends on "{other}"{through}, so it cannot also be a dependent of it.'
+                    reason = tr(
+                        '"{name}" already depends on "{other}"{through}, so it cannot also be a dependent of it.'
+                    ).format(other=other, name=name, through=through)
             rows.append(
                 ModRow(
                     other,
@@ -301,17 +313,17 @@ class DependencyManagerPlugin(mobase.IPlugin):
             )
 
         if editing_dependencies:
-            title = f"Set Dependencies - {name}"
-            heading = (
-                f'Check every mod that "{name}" requires. '
-                f'Greyed-out mods already depend on "{name}" and cannot be selected.'
-            )
+            title = tr("Set Dependencies - {name}").format(name=name)
+            heading = tr(
+                'Check every mod that "{name}" requires. '
+                'Greyed-out mods already depend on "{name}" and cannot be selected.'
+            ).format(name=name)
         else:
-            title = f"Set Dependents - {name}"
-            heading = (
-                f'Check every mod that requires "{name}". '
-                f'Greyed-out mods are already required by "{name}" and cannot be selected.'
-            )
+            title = tr("Set Dependents - {name}").format(name=name)
+            heading = tr(
+                'Check every mod that requires "{name}". '
+                'Greyed-out mods are already required by "{name}" and cannot be selected.'
+            ).format(name=name)
         dialog = ModListDialog(self._main_window, title, heading, rows, checkable=True)
         if not dialog.exec():
             return
@@ -322,25 +334,28 @@ class DependencyManagerPlugin(mobase.IPlugin):
         relations = self._store.closure([name], key)
         showing_dependencies = key == KEY_DEPENDENCIES
         if not relations:
-            what = "dependencies" if showing_dependencies else "dependents"
-            QMessageBox.information(self._main_window, PLUGIN_NAME, f'"{name}" has no recorded {what}.')
+            if showing_dependencies:
+                message = tr('"{name}" has no recorded dependencies.').format(name=name)
+            else:
+                message = tr('"{name}" has no recorded dependents.').format(name=name)
+            QMessageBox.information(self._main_window, self.localizedName(), message)
             self._after_change()
             return
         rows = [
             ModRow(
                 rel.name,
                 self._store.priority(rel.name),
-                note="Direct" if rel.direct else f"Via {rel.via}",
+                note=tr("Direct") if rel.direct else tr("Via {via}").format(via=rel.via),
             )
             for rel in self._by_priority(relations.values())
         ]
         if showing_dependencies:
-            title = f"Dependencies - {name}"
-            heading = f'Mods that "{name}" depends on, directly or indirectly:'
+            title = tr("Dependencies - {name}").format(name=name)
+            heading = tr('Mods that "{name}" depends on, directly or indirectly:').format(name=name)
         else:
-            title = f"Dependents - {name}"
-            heading = f'Mods that depend on "{name}", directly or indirectly:'
-        ModListDialog(self._main_window, title, heading, rows, checkable=False, note_header="Relation").exec()
+            title = tr("Dependents - {name}").format(name=name)
+            heading = tr('Mods that depend on "{name}", directly or indirectly:').format(name=name)
+        ModListDialog(self._main_window, title, heading, rows, checkable=False, note_header=tr("Relation")).exec()
         self._after_change()
 
     # ------------------------------------- enabling / disabling a mod
@@ -392,11 +407,11 @@ class DependencyManagerPlugin(mobase.IPlugin):
             if not dependents:
                 return
             subject = self._quote_names(roots)
-            text = (
-                f"The following mods depend on {subject} (directly or indirectly) and are still enabled:\n\n"
-                f"{self._format_relations(dependents, single_root=len(roots) == 1)}\n\n"
+            text = tr(
+                "The following mods depend on {subject} (directly or indirectly) and are still enabled:\n\n"
+                "{list}\n\n"
                 "Would you like to disable them also?"
-            )
+            ).format(subject=subject, list=self._format_relations(dependents, single_root=len(roots) == 1))
             if not self._ask(text, default_yes=True):
                 return
             names = [rel.name for rel in dependents]
@@ -432,12 +447,22 @@ class DependencyManagerPlugin(mobase.IPlugin):
             if not dependencies:
                 return
             subject = self._quote_names(roots)
-            text = (
-                f"{subject} {'depends' if len(roots) == 1 else 'depend'} on the following mods "
-                "(directly or indirectly), which are disabled:\n\n"
-                f"{self._format_relations(dependencies, single_root=len(roots) == 1, multi_root_note='required by')}\n\n"
-                "Would you like to enable them also?"
+            listing = self._format_relations(
+                dependencies, single_root=len(roots) == 1, root_note=tr("  (required by {root})")
             )
+            if len(roots) == 1:
+                template = tr(
+                    "{subject} depends on the following mods (directly or indirectly), which are disabled:\n\n"
+                    "{list}\n\n"
+                    "Would you like to enable them also?"
+                )
+            else:
+                template = tr(
+                    "{subject} depend on the following mods (directly or indirectly), which are disabled:\n\n"
+                    "{list}\n\n"
+                    "Would you like to enable them also?"
+                )
+            text = template.format(subject=subject, list=listing)
             if not self._ask(text, default_yes=True):
                 return
             names = [rel.name for rel in dependencies]
@@ -482,21 +507,34 @@ class DependencyManagerPlugin(mobase.IPlugin):
             dependents = self._by_priority(store.dependents_of_missing(removed).values())
             if dependents and self._flag("prompt_on_delete") and self._source_model() is not None:
                 subject = self._quote_names(sorted(removed, key=str.lower))
-                text = (
-                    f"{subject} {'has' if len(removed) == 1 else 'have'} been deleted. "
-                    f"The following mods depend on {'it' if len(removed) == 1 else 'them'} (directly or indirectly):\n\n"
-                    f"{self._format_relations(dependents, single_root=len(removed) == 1)}\n\n"
-                    "Would you like to delete them also?\n\n"
-                    f"If you answer No, their dependency on {subject} is removed and they are kept."
-                )
+                listing = self._format_relations(dependents, single_root=len(removed) == 1)
+                if len(removed) == 1:
+                    template = tr(
+                        "{subject} has been deleted. "
+                        "The following mods depend on it (directly or indirectly):\n\n"
+                        "{list}\n\n"
+                        "Would you like to delete them also?\n\n"
+                        "If you answer No, their dependency on {subject} is removed and they are kept."
+                    )
+                else:
+                    template = tr(
+                        "{subject} have been deleted. "
+                        "The following mods depend on them (directly or indirectly):\n\n"
+                        "{list}\n\n"
+                        "Would you like to delete them also?\n\n"
+                        "If you answer No, their dependency on {subject} is removed and they are kept."
+                    )
+                text = template.format(subject=subject, list=listing)
                 if self._ask(text, default_yes=False):
                     failed = self._delete_mods([rel.name for rel in dependents])
                     removed |= self._own_removed
                     if failed:
                         QMessageBox.warning(
                             self._main_window,
-                            PLUGIN_NAME,
-                            "These mods could not be deleted:\n\n" + "\n".join(f"    •  {n}" for n in failed),
+                            self.localizedName(),
+                            tr("These mods could not be deleted:\n\n{list}").format(
+                                list="\n".join(tr("    \u2022  {name}").format(name=n) for n in failed)
+                            ),
                         )
         except Exception as exc:
             log_warning(f"[{PLUGIN_NAME}] handling of deleted mod(s) failed: {exc!r}")
@@ -639,30 +677,36 @@ class DependencyManagerPlugin(mobase.IPlugin):
 
     @staticmethod
     def _quote_names(names: Iterable[str]) -> str:
-        quoted = [f'"{n}"' for n in names]
+        quoted = [tr('"{name}"').format(name=n) for n in names]
         if len(quoted) <= 1:
             return "".join(quoted)
-        return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+        return tr("{others} and {last}").format(others=tr(", ").join(quoted[:-1]), last=quoted[-1])
 
     @staticmethod
-    def _format_relations(relations: list[Relation], single_root: bool, multi_root_note: str = "depends on") -> str:
-        """One bullet per relation. With several roots, direct relations name theirs: "(<multi_root_note> <root>)"."""
+    def _format_relations(relations: list[Relation], single_root: bool, root_note: str | None = None) -> str:
+        """One bullet per relation.
+
+        With several roots, direct relations name theirs with ``root_note``
+        (a template containing ``{root}``; defaults to "(depends on <root>)").
+        """
+        if root_note is None:
+            root_note = tr("  (depends on {root})")
         lines: list[str] = []
         for rel in relations[:PROMPT_LIST_LIMIT]:
             suffix = ""
             if not rel.direct:
-                suffix = f"  (via {rel.via})"
+                suffix = tr("  (via {via})").format(via=rel.via)
             elif not single_root:
-                suffix = f"  ({multi_root_note} {rel.root})"
-            lines.append(f"    •  {rel.name}{suffix}")
+                suffix = root_note.format(root=rel.root)
+            lines.append(tr("    \u2022  {name}{suffix}").format(name=rel.name, suffix=suffix))
         if len(relations) > PROMPT_LIST_LIMIT:
-            lines.append(f"    …  and {len(relations) - PROMPT_LIST_LIMIT} more")
+            lines.append(tr("    \u2026  and {count} more").format(count=len(relations) - PROMPT_LIST_LIMIT))
         return "\n".join(lines)
 
     def _ask(self, text: str, *, default_yes: bool) -> bool:
         box = QMessageBox(self._main_window)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(PLUGIN_NAME)
+        box.setWindowTitle(self.localizedName())
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(text)
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
