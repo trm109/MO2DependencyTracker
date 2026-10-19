@@ -24,7 +24,7 @@ from .log import info as log_info
 from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME
 
 PREFIX = "ZZ DepTest "
-A, B, C, D, E, E2, F = (PREFIX + s for s in ("A", "B", "C", "D", "E", "E2", "F"))
+A, B, C, D, E, E2, F, G = (PREFIX + s for s in ("A", "B", "C", "D", "E", "E2", "F", "G"))
 
 
 class SelfTest:
@@ -45,11 +45,16 @@ class SelfTest:
             (self.set_relations, 200),
             (self.context_menu_on_mod, 300),
             (self.context_menu_on_separator, 300),
+            (self.context_menu_multi_select, 300),
             (self.highlight_select_a, 600),
             (self.highlight_check, 300),
             (self.dialog_set_dependencies_view, 300),
             (self.dialog_set_dependencies_blocked, 300),
             (self.dialog_set_dependents_accept, 300),
+            (self.bulk_set_dependencies_add, 300),
+            (self.bulk_set_dependencies_partial, 300),
+            (self.bulk_set_dependencies_remove, 300),
+            (self.bulk_show_dependents, 300),
             (self.dialog_show_dependents, 300),
             (self.dialog_show_dependencies_empty, 300),
             (self.disable_prompt_yes, 1500),
@@ -159,7 +164,7 @@ class SelfTest:
     @staticmethod
     def manage_action(menu: QMenu):
         for action in menu.actions():
-            if action.text().replace("&", "") == "Manage Dependencies":
+            if action.text().replace("&", "").startswith("Manage Dependencies"):
                 return action
         return None
 
@@ -209,7 +214,7 @@ class SelfTest:
     # --------------------------------------------------------------- steps
 
     def create_mods(self) -> None:
-        for name in (A, B, C, D):
+        for name in (A, B, C, D, G):
             if self.mods().getMod(name) is None:
                 created = self.org.createMod(mobase.GuessedString(name))
                 self.check(created is not None, f"created {name}")
@@ -347,7 +352,7 @@ class SelfTest:
             dialog.reject()
 
         self.expect_modal(ModListDialog, inspect, "dialog_set_dependencies_C")
-        self.plugin.set_dependencies(C)
+        self.plugin.set_dependencies([C])
 
     def dialog_set_dependencies_blocked(self) -> None:
         def inspect(dialog: ModListDialog) -> None:
@@ -365,7 +370,7 @@ class SelfTest:
             dialog.reject()
 
         self.expect_modal(ModListDialog, inspect, "dialog_set_dependencies_A")
-        self.plugin.set_dependencies(A)
+        self.plugin.set_dependencies([A])
 
     def dialog_set_dependents_accept(self) -> None:
         def inspect(dialog: ModListDialog) -> None:
@@ -377,7 +382,7 @@ class SelfTest:
             dialog.accept()
 
         self.expect_modal(ModListDialog, inspect, "dialog_set_dependents_A")
-        self.plugin.set_dependents(A)
+        self.plugin.set_dependents([A])
         self.check(self.store.direct(D, KEY_DEPENDENCIES) == [], "unchecking D in A's dependents cleared D.dependencies")
         self.check(self.store.direct(A, KEY_DEPENDENTS) == [B], "A.dependents now only B")
         self.store.set_direct(D, KEY_DEPENDENCIES, [A])
@@ -393,7 +398,7 @@ class SelfTest:
             dialog.reject()
 
         self.expect_modal(ModListDialog, inspect, "dialog_show_dependents_A")
-        self.plugin.show_dependents(A)
+        self.plugin.show_dependents([A])
 
     def dialog_show_dependencies_empty(self) -> None:
         def inspect(box: QMessageBox) -> None:
@@ -401,7 +406,7 @@ class SelfTest:
             box.button(QMessageBox.StandardButton.Ok).click()
 
         self.expect_modal(QMessageBox, inspect, "dialog_show_dependencies_A_empty")
-        self.plugin.show_dependencies(A)
+        self.plugin.show_dependencies([A])
 
     def disable_prompt_yes(self) -> None:
         def inspect(box: QMessageBox) -> None:
@@ -557,12 +562,101 @@ class SelfTest:
             box.button(QMessageBox.StandardButton.No).click()
 
         self.expect_modal(QMessageBox, inspect, "prompt_clear_all")
-        self.plugin.clear_all_data(E2)
+        self.plugin.clear_all_data([E2])
         self.check(self.store.direct(F, KEY_DEPENDENCIES) == [E2], "data intact after answering No to clear-all")
+
+    def context_menu_multi_select(self) -> None:
+        index_a, index_b = self.view_index(A), self.view_index(B)
+        if not self.check(index_a is not None and index_b is not None, "found view indexes of A and B"):
+            return
+        selection = self.view.selectionModel()
+        self.view.setCurrentIndex(index_a)
+        selection.select(index_a, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        selection.select(index_b, QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+
+        def inspect(menu: QMenu) -> None:
+            action = self.manage_action(menu)
+            if self.check(action is not None, "submenu present with two mods selected"):
+                self.check(
+                    action.text().replace("&", "") == "Manage Dependencies (2 mods)",
+                    f"submenu title names the selection size: {action.text()}",
+                )
+
+        self.open_context_menu(index_a, inspect, "context_menu_multi_select")
+
+    def _dialog_items(self, dialog: ModListDialog) -> dict:
+        return {
+            dialog._model.item(r, 0).text(): dialog._model.item(r, 0)
+            for r in range(dialog._model.rowCount())
+            if dialog._model.item(r, 0).text().startswith(PREFIX)
+        }
+
+    def bulk_set_dependencies_add(self) -> None:
+        # B and D both depend on A; C depends on B (so it is blocked); G is free.
+        def inspect(dialog: ModListDialog) -> None:
+            self.check(dialog.checked_names() == [A], f"bulk dialog pre-checks only the shared dependency A: {dialog.checked_names()}")
+            items = self._dialog_items(dialog)
+            self.check(
+                not items[C].isEnabled() and items[G].isEnabled() and B not in items and D not in items,
+                f"C blocked, G selectable, selected mods hidden: {sorted(items)}",
+            )
+            self.check(B in items[C].toolTip(), f"blocked reason names the selected mod it depends on: {items[C].toolTip()}")
+            items[G].setCheckState(Qt.CheckState.Checked)
+            dialog._filter.setText("deptest")
+            self.shot(dialog, "dialog_bulk_set_dependencies")
+            dialog.accept()
+
+        self.expect_modal(ModListDialog, inspect, "dialog_bulk_set_dependencies_BD")
+        self.plugin.set_dependencies([B, D])
+        self.check(
+            self.store.direct(B, KEY_DEPENDENCIES) == [A, G] and self.store.direct(D, KEY_DEPENDENCIES) == [A, G],
+            f"G added to both B and D: {self.store.direct(B, KEY_DEPENDENCIES)} / {self.store.direct(D, KEY_DEPENDENCIES)}",
+        )
+        self.check(self.store.direct(G, KEY_DEPENDENTS) == [B, D], f"G.dependents mirrored: {self.store.direct(G, KEY_DEPENDENTS)}")
+
+    def bulk_set_dependencies_partial(self) -> None:
+        # C depends on B only, D on A and G: nothing in common, so OK without changes must change nothing.
+        def inspect(dialog: ModListDialog) -> None:
+            self.check(dialog.checked_names() == [], f"no shared dependency pre-checked: {dialog.checked_names()}")
+            dialog.accept()
+
+        self.expect_modal(ModListDialog, inspect, "dialog_bulk_set_dependencies_CD")
+        self.plugin.set_dependencies([C, D])
+        self.check(
+            self.store.direct(C, KEY_DEPENDENCIES) == [B] and self.store.direct(D, KEY_DEPENDENCIES) == [A, G],
+            "relations held by only some selected mods are left untouched",
+        )
+
+    def bulk_set_dependencies_remove(self) -> None:
+        def inspect(dialog: ModListDialog) -> None:
+            self.check(dialog.checked_names() == [A, G], f"shared dependencies A and G pre-checked: {dialog.checked_names()}")
+            self._dialog_items(dialog)[G].setCheckState(Qt.CheckState.Unchecked)
+            dialog.accept()
+
+        self.expect_modal(ModListDialog, inspect, "dialog_bulk_set_dependencies_BD_remove")
+        self.plugin.set_dependencies([B, D])
+        self.check(
+            self.store.direct(B, KEY_DEPENDENCIES) == [A]
+            and self.store.direct(D, KEY_DEPENDENCIES) == [A]
+            and self.store.direct(G, KEY_DEPENDENTS) == [],
+            "unchecking a shared dependency removes it from every selected mod",
+        )
+
+    def bulk_show_dependents(self) -> None:
+        def inspect(dialog: ModListDialog) -> None:
+            rows = [(dialog._model.item(r, 0).text(), dialog._model.item(r, 2).text()) for r in range(dialog._model.rowCount())]
+            self.check(
+                rows == [(B, f"Direct ({A})"), (C, f"Via {B}"), (D, f"Direct ({A})")],
+                f"bulk show lists the union with roots named: {rows}",
+            )
+            dialog.reject()
+
+        self.expect_modal(ModListDialog, inspect, "dialog_bulk_show_dependents_AG")
+        self.plugin.show_dependents([A, G])
 
     def cleanup(self) -> None:
         self.org.setPluginSetting(PLUGIN_NAME, "prompt_on_delete", False)
-        for name in (F, E2, E, D, C, B, A):
+        for name in (F, E2, E, G, D, C, B, A):
             if self.mods().getMod(name) is not None:
                 self.check(self.delete_as_user(name), f"cleanup deleted {name}")
 

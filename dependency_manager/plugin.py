@@ -216,15 +216,38 @@ class DependencyManagerPlugin(mobase.IPlugin):
         display = index.siblingAtColumn(0).data(Qt.ItemDataRole.DisplayRole)
         return display if isinstance(display, str) and display else None
 
+    def _selected_targets(self, clicked: str) -> list[str]:
+        """The mods a menu action acts on.
+
+        Like MO2's own menu: every eligible mod in the current selection when
+        the right-clicked mod is part of it, otherwise just the clicked mod.
+        """
+        store = self._store
+        targets: dict[str, str] = {}
+        selection = self._view.selectionModel() if self._view is not None else None
+        if selection is not None:
+            for index in selection.selectedRows(0):
+                name = self._mod_name_for_index(index)
+                if name and store.is_eligible_name(name):
+                    targets.setdefault(name.lower(), name)
+        if clicked.lower() not in targets:
+            return [clicked]
+        return store.sorted_by_priority(targets.values())
+
     def _populate_menu(self, menu: QMenu, name: str) -> None:
         if not self._store.is_eligible_name(name):
             return  # separators, overwrite, backups and unmanaged mods get no entry
-        submenu = QMenu(tr("Manage Dependencies"), menu)
+        targets = self._selected_targets(name)
+        if len(targets) == 1:
+            title = tr("Manage Dependencies")
+        else:
+            title = tr("Manage Dependencies ({count} mods)").format(count=len(targets))
+        submenu = QMenu(title, menu)
 
-        def add(text: str, handler: Callable[[str], None]) -> None:
+        def add(text: str, handler: Callable[[list[str]], None]) -> None:
             action = QAction(text, submenu)
             # Run after the context menu has fully closed.
-            action.triggered.connect(lambda *_: QTimer.singleShot(0, lambda: self._run(handler, name)))
+            action.triggered.connect(lambda *_: QTimer.singleShot(0, lambda: self._run(handler, targets)))
             submenu.addAction(action)
 
         add(tr("Set Dependencies..."), self.set_dependencies)
@@ -237,30 +260,30 @@ class DependencyManagerPlugin(mobase.IPlugin):
         menu.addSeparator()
         menu.addMenu(submenu)
 
-    def _run(self, handler: Callable[[str], None], name: str) -> None:
+    def _run(self, handler: Callable[[list[str]], None], names: list[str]) -> None:
         try:
-            handler(name)
+            handler(names)
         except Exception as exc:
-            log_warning(f"[{PLUGIN_NAME}] {handler.__name__} failed for '{name}': {exc!r}")
+            log_warning(f"[{PLUGIN_NAME}] {handler.__name__} failed for {names!r}: {exc!r}")
             QMessageBox.warning(
                 self._main_window, self.localizedName(), tr("The operation failed:\n{error}").format(error=exc)
             )
 
     # ------------------------------------------------------------ dialogs
 
-    def set_dependencies(self, name: str) -> None:
-        self._edit_relations(name, KEY_DEPENDENCIES)
+    def set_dependencies(self, names: list[str]) -> None:
+        self._edit_relations(names, KEY_DEPENDENCIES)
 
-    def set_dependents(self, name: str) -> None:
-        self._edit_relations(name, KEY_DEPENDENTS)
+    def set_dependents(self, names: list[str]) -> None:
+        self._edit_relations(names, KEY_DEPENDENTS)
 
-    def show_dependencies(self, name: str) -> None:
-        self._show_relations(name, KEY_DEPENDENCIES)
+    def show_dependencies(self, names: list[str]) -> None:
+        self._show_relations(names, KEY_DEPENDENCIES)
 
-    def show_dependents(self, name: str) -> None:
-        self._show_relations(name, KEY_DEPENDENTS)
+    def show_dependents(self, names: list[str]) -> None:
+        self._show_relations(names, KEY_DEPENDENTS)
 
-    def clear_all_data(self, _name: str) -> None:
+    def clear_all_data(self, _names: list[str]) -> None:
         """Remove the recorded dependencies and dependents of every mod, after confirmation."""
         count = len(self._store.mods_with_data())
         if count == 0:
@@ -279,82 +302,137 @@ class DependencyManagerPlugin(mobase.IPlugin):
         self._store.clear_all()
         self._after_change()
 
-    def _edit_relations(self, name: str, key: str) -> None:
+    def _edit_relations(self, names: list[str], key: str) -> None:
+        """Edit the direct ``key`` relations of one or several mods.
+
+        With several mods only the relations they all share start checked.
+        Checking a mod adds it to every selected mod and unchecking a
+        pre-checked mod removes it from every selected mod; relations held by
+        only some of the selected mods are left untouched.
+        """
         store = self._store
         editing_dependencies = key == KEY_DEPENDENCIES
-        current = {n.lower() for n in store.resolved_direct(name, key)}
-        # Anything on the opposite side of the graph would close a cycle.
-        blocked = store.closure([name], KEY_DEPENDENTS if editing_dependencies else KEY_DEPENDENCIES)
+        selected = {n.lower() for n in names}
+        per_mod = {n: {d.lower() for d in store.resolved_direct(n, key)} for n in names}
+        common = set.intersection(*per_mod.values()) if per_mod else set()
+        # Anything on the opposite side of the graph, for any selected mod, would close a cycle.
+        blocked = store.closure(names, KEY_DEPENDENTS if editing_dependencies else KEY_DEPENDENCIES)
 
         rows: list[ModRow] = []
         for other in store.eligible_mods_by_priority():
             lowered = other.lower()
-            if lowered == name.lower():
+            if lowered in selected:
                 continue
             reason = ""
-            if lowered in blocked and lowered not in current:
+            if lowered in blocked and lowered not in common:
                 relation = blocked[lowered]
                 through = tr(' (through "{via}")').format(via=relation.via) if relation.via else ""
                 if editing_dependencies:
                     reason = tr(
                         '"{other}" already depends on "{name}"{through}, so it cannot also be a dependency of it.'
-                    ).format(other=other, name=name, through=through)
+                    ).format(other=other, name=relation.root, through=through)
                 else:
                     reason = tr(
                         '"{name}" already depends on "{other}"{through}, so it cannot also be a dependent of it.'
-                    ).format(other=other, name=name, through=through)
+                    ).format(other=other, name=relation.root, through=through)
             rows.append(
                 ModRow(
                     other,
                     store.priority(other),
-                    checked=lowered in current,
+                    checked=lowered in common,
                     blocked_reason=reason,
                 )
             )
 
-        if editing_dependencies:
-            title = tr("Set Dependencies - {name}").format(name=name)
+        count = len(names)
+        if count == 1:
+            name = names[0]
+            if editing_dependencies:
+                title = tr("Set Dependencies - {name}").format(name=name)
+                heading = tr(
+                    'Check every mod that "{name}" requires. '
+                    'Greyed-out mods already depend on "{name}" and cannot be selected.'
+                ).format(name=name)
+            else:
+                title = tr("Set Dependents - {name}").format(name=name)
+                heading = tr(
+                    'Check every mod that requires "{name}". '
+                    'Greyed-out mods are already required by "{name}" and cannot be selected.'
+                ).format(name=name)
+        elif editing_dependencies:
+            title = tr("Set Dependencies - {count} mods").format(count=count)
             heading = tr(
-                'Check every mod that "{name}" requires. '
-                'Greyed-out mods already depend on "{name}" and cannot be selected.'
-            ).format(name=name)
+                "Check the mods that all {count} selected mods require. Checked mods are added to every "
+                "selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods required "
+                "by only some of the selected mods start unchecked and are left as they are. Greyed-out mods "
+                "already depend on one of the selected mods and cannot be selected."
+            ).format(count=count)
         else:
-            title = tr("Set Dependents - {name}").format(name=name)
+            title = tr("Set Dependents - {count} mods").format(count=count)
             heading = tr(
-                'Check every mod that requires "{name}". '
-                'Greyed-out mods are already required by "{name}" and cannot be selected.'
-            ).format(name=name)
+                "Check the mods that require all {count} selected mods. Checked mods are added to every "
+                "selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods that "
+                "require only some of the selected mods start unchecked and are left as they are. Greyed-out "
+                "mods are already required by one of the selected mods and cannot be selected."
+            ).format(count=count)
         dialog = ModListDialog(self._main_window, title, heading, rows, checkable=True)
         if not dialog.exec():
             return
-        store.set_direct(name, key, dialog.checked_names())
+
+        checked = {c.lower(): c for c in dialog.checked_names()}
+        removed = common - checked.keys()
+        canon = store.canonical_names()
+        for mod_name in names:
+            wanted = (per_mod[mod_name] - removed) | checked.keys()
+            store.set_direct(mod_name, key, [canon.get(w, w) for w in wanted])
         self._after_change()
 
-    def _show_relations(self, name: str, key: str) -> None:
-        relations = self._store.closure([name], key)
+    def _show_relations(self, names: list[str], key: str) -> None:
+        """List the transitive ``key`` relations of one mod, or the union over several mods."""
+        relations = self._store.closure(names, key)
         showing_dependencies = key == KEY_DEPENDENCIES
+        count = len(names)
+        single = count == 1
         if not relations:
-            if showing_dependencies:
-                message = tr('"{name}" has no recorded dependencies.').format(name=name)
+            if single and showing_dependencies:
+                message = tr('"{name}" has no recorded dependencies.').format(name=names[0])
+            elif single:
+                message = tr('"{name}" has no recorded dependents.').format(name=names[0])
+            elif showing_dependencies:
+                message = tr("None of the {count} selected mods has recorded dependencies.").format(count=count)
             else:
-                message = tr('"{name}" has no recorded dependents.').format(name=name)
+                message = tr("None of the {count} selected mods has recorded dependents.").format(count=count)
             QMessageBox.information(self._main_window, self.localizedName(), message)
             self._after_change()
             return
+
+        def note(rel: Relation) -> str:
+            if not rel.direct:
+                return tr("Via {via}").format(via=rel.via)
+            return tr("Direct") if single else tr("Direct ({root})").format(root=rel.root)
+
         rows = [
-            ModRow(
-                rel.name,
-                self._store.priority(rel.name),
-                note=tr("Direct") if rel.direct else tr("Via {via}").format(via=rel.via),
-            )
+            ModRow(rel.name, self._store.priority(rel.name), note=note(rel))
             for rel in self._by_priority(relations.values())
         ]
-        if showing_dependencies:
-            title = tr("Dependencies - {name}").format(name=name)
-            heading = tr('Mods that "{name}" depends on, directly or indirectly:').format(name=name)
+        if single:
+            name = names[0]
+            if showing_dependencies:
+                title = tr("Dependencies - {name}").format(name=name)
+                heading = tr('Mods that "{name}" depends on, directly or indirectly:').format(name=name)
+            else:
+                title = tr("Dependents - {name}").format(name=name)
+                heading = tr('Mods that depend on "{name}", directly or indirectly:').format(name=name)
+        elif showing_dependencies:
+            title = tr("Dependencies - {count} mods").format(count=count)
+            heading = tr("Mods that any of the {count} selected mods depend on, directly or indirectly:").format(
+                count=count
+            )
         else:
-            title = tr("Dependents - {name}").format(name=name)
-            heading = tr('Mods that depend on "{name}", directly or indirectly:').format(name=name)
+            title = tr("Dependents - {count} mods").format(count=count)
+            heading = tr("Mods that depend on any of the {count} selected mods, directly or indirectly:").format(
+                count=count
+            )
         ModListDialog(self._main_window, title, heading, rows, checkable=False, note_header=tr("Relation")).exec()
         self._after_change()
 
