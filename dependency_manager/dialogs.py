@@ -31,6 +31,8 @@ class ModRow:
     note: str = ""
     """Extra text shown in a trailing column (e.g. "Direct" / "Via X")."""
     checked: bool = False
+    partial: bool = False
+    """Shown as a partially-checked box: only some of the edited mods have this relation."""
     blocked_reason: str = ""
     """When set, the row cannot be checked and the text is shown as a tooltip."""
 
@@ -57,7 +59,7 @@ class _ModFilterProxy(QSortFilterProxyModel):
             item = model.item(source_row, 0)
             if item is None:
                 return False
-            if self.checked_only and item.checkState() != Qt.CheckState.Checked:
+            if self.checked_only and item.checkState() == Qt.CheckState.Unchecked:
                 return False
             if not self._tokens:
                 return True
@@ -102,7 +104,11 @@ class ModListDialog(QDialog):
             name_item.setEditable(False)
             if checkable:
                 name_item.setCheckable(True)
-                name_item.setCheckState(Qt.CheckState.Checked if row.checked else Qt.CheckState.Unchecked)
+                # Not user-tristate: a click on a partial box checks it, the next click unchecks it.
+                if row.partial:
+                    name_item.setCheckState(Qt.CheckState.PartiallyChecked)
+                else:
+                    name_item.setCheckState(Qt.CheckState.Checked if row.checked else Qt.CheckState.Unchecked)
                 if row.blocked_reason:
                     name_item.setEnabled(False)
                     name_item.setToolTip(row.blocked_reason)
@@ -175,17 +181,30 @@ class ModListDialog(QDialog):
     def _update_summary(self) -> None:
         total = self._model.rowCount()
         if self._checkable:
-            checked = len(self.checked_names())
-            self._summary.setText(tr("{checked} of {total} mods selected").format(checked=checked, total=total))
+            states = self.check_states()
+            checked = sum(1 for state in states.values() if state == Qt.CheckState.Checked)
+            partial = sum(1 for state in states.values() if state == Qt.CheckState.PartiallyChecked)
+            if partial:
+                self._summary.setText(
+                    tr("{checked} of {total} mods selected, {partial} by only some of the edited mods").format(
+                        checked=checked, total=total, partial=partial
+                    )
+                )
+            else:
+                self._summary.setText(tr("{checked} of {total} mods selected").format(checked=checked, total=total))
         elif total == 1:
             self._summary.setText(tr("1 mod"))
         else:
             self._summary.setText(tr("{total} mods").format(total=total))
 
     def checked_names(self) -> list[str]:
-        result: list[str] = []
+        return [name for name, state in self.check_states().items() if state == Qt.CheckState.Checked]
+
+    def check_states(self) -> dict[str, Qt.CheckState]:
+        """Current check state of every row, keyed by mod name."""
+        states: dict[str, Qt.CheckState] = {}
         for row in range(self._model.rowCount()):
             item = self._model.item(row, 0)
-            if item is not None and item.checkState() == Qt.CheckState.Checked:
-                result.append(item.text())
-        return result
+            if item is not None:
+                states[item.text()] = item.checkState()
+        return states

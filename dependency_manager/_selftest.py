@@ -615,17 +615,37 @@ class SelfTest:
         self.check(self.store.direct(G, KEY_DEPENDENTS) == [B, D], f"G.dependents mirrored: {self.store.direct(G, KEY_DEPENDENTS)}")
 
     def bulk_set_dependencies_partial(self) -> None:
-        # C depends on B only, D on A and G: nothing in common, so OK without changes must change nothing.
+        # C depends on B only, D on A and G: nothing in common, so A, B and G show as partial.
         def inspect(dialog: ModListDialog) -> None:
             self.check(dialog.checked_names() == [], f"no shared dependency pre-checked: {dialog.checked_names()}")
+            items = self._dialog_items(dialog)
+            self.check(
+                all(items[n].checkState() == Qt.CheckState.PartiallyChecked for n in (A, B, G)),
+                f"relations held by only some selected mods show as partially checked: {[items[n].checkState() for n in (A, B, G)]}",
+            )
+            dialog._filter.setText("deptest")
+            self.shot(dialog, "dialog_bulk_set_dependencies_partial")
             dialog.accept()
 
         self.expect_modal(ModListDialog, inspect, "dialog_bulk_set_dependencies_CD")
         self.plugin.set_dependencies([C, D])
         self.check(
             self.store.direct(C, KEY_DEPENDENCIES) == [B] and self.store.direct(D, KEY_DEPENDENCIES) == [A, G],
-            "relations held by only some selected mods are left untouched",
+            "partial marks left alone keep every relation as it was",
         )
+
+        # clicking a partial box checks it fully: B becomes a dependency of D as well
+        def inspect_click(dialog: ModListDialog) -> None:
+            self._dialog_items(dialog)[B].setCheckState(Qt.CheckState.Checked)
+            dialog.accept()
+
+        self.expect_modal(ModListDialog, inspect_click, "dialog_bulk_set_dependencies_CD_click")
+        self.plugin.set_dependencies([C, D])
+        self.check(
+            self.store.direct(D, KEY_DEPENDENCIES) == [A, B, G] and self.store.direct(C, KEY_DEPENDENCIES) == [B],
+            f"checking a partial box adds the mod to the selected mods that lacked it: {self.store.direct(D, KEY_DEPENDENCIES)}",
+        )
+        self.store.set_direct(D, KEY_DEPENDENCIES, [A, G])
 
     def bulk_set_dependencies_remove(self) -> None:
         def inspect(dialog: ModListDialog) -> None:

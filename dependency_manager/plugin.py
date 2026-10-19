@@ -315,6 +315,7 @@ class DependencyManagerPlugin(mobase.IPlugin):
         selected = {n.lower() for n in names}
         per_mod = {n: {d.lower() for d in store.resolved_direct(n, key)} for n in names}
         common = set.intersection(*per_mod.values()) if per_mod else set()
+        union = set.union(*per_mod.values()) if per_mod else set()
         # Anything on the opposite side of the graph, for any selected mod, would close a cycle.
         blocked = store.closure(names, KEY_DEPENDENTS if editing_dependencies else KEY_DEPENDENCIES)
 
@@ -340,6 +341,7 @@ class DependencyManagerPlugin(mobase.IPlugin):
                     other,
                     store.priority(other),
                     checked=lowered in common,
+                    partial=lowered in union and lowered not in common,
                     blocked_reason=reason,
                 )
             )
@@ -362,28 +364,31 @@ class DependencyManagerPlugin(mobase.IPlugin):
         elif editing_dependencies:
             title = tr("Set Dependencies - {count} mods").format(count=count)
             heading = tr(
-                "Check the mods that all {count} selected mods require. Checked mods are added to every "
-                "selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods required "
-                "by only some of the selected mods start unchecked and are left as they are. Greyed-out mods "
-                "already depend on one of the selected mods and cannot be selected."
+                "Editing the dependencies of {count} mods. A checked mod is required by all of them, a "
+                "partially checked (square) mod by only some. Checking a mod adds it to all selected mods, "
+                "unchecking removes it from all of them, and partial marks left alone keep things as they "
+                "are. Greyed-out mods already depend on one of the selected mods and cannot be selected."
             ).format(count=count)
         else:
             title = tr("Set Dependents - {count} mods").format(count=count)
             heading = tr(
-                "Check the mods that require all {count} selected mods. Checked mods are added to every "
-                "selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods that "
-                "require only some of the selected mods start unchecked and are left as they are. Greyed-out "
-                "mods are already required by one of the selected mods and cannot be selected."
+                "Editing the dependents of {count} mods. A checked mod requires all of them, a partially "
+                "checked (square) mod only some. Checking a mod makes it depend on all selected mods, "
+                "unchecking removes the relation to all of them, and partial marks left alone keep things as "
+                "they are. Greyed-out mods are already required by one of the selected mods and cannot be "
+                "selected."
             ).format(count=count)
         dialog = ModListDialog(self._main_window, title, heading, rows, checkable=True)
         if not dialog.exec():
             return
 
-        checked = {c.lower(): c for c in dialog.checked_names()}
-        removed = common - checked.keys()
+        states = dialog.check_states()
+        added = {n.lower() for n, state in states.items() if state == Qt.CheckState.Checked}
+        removed = {n.lower() for n, state in states.items() if state == Qt.CheckState.Unchecked}
         canon = store.canonical_names()
         for mod_name in names:
-            wanted = (per_mod[mod_name] - removed) | checked.keys()
+            # partially checked rows are in neither set, so those relations stay as they were
+            wanted = (per_mod[mod_name] - removed) | added
             store.set_direct(mod_name, key, [canon.get(w, w) for w in wanted])
         self._after_change()
 

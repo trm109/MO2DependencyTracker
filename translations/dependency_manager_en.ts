@@ -4,38 +4,43 @@
 <context>
     <name>DependencyManager</name>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="94"/>
+        <location filename="../dependency_manager/dialogs.py" line="96"/>
         <source>Mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="94"/>
+        <location filename="../dependency_manager/dialogs.py" line="96"/>
         <source>Priority</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="131"/>
+        <location filename="../dependency_manager/dialogs.py" line="137"/>
         <source>Filter mods...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="136"/>
+        <location filename="../dependency_manager/dialogs.py" line="142"/>
         <source>Show selected only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="179"/>
+        <location filename="../dependency_manager/dialogs.py" line="189"/>
+        <source>{checked} of {total} mods selected, {partial} by only some of the edited mods</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="194"/>
         <source>{checked} of {total} mods selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="181"/>
+        <location filename="../dependency_manager/dialogs.py" line="196"/>
         <location filename="../dependency_manager/plugin.py" line="294"/>
         <source>1 mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="183"/>
+        <location filename="../dependency_manager/dialogs.py" line="198"/>
         <source>{total} mods</source>
         <translation type="unfinished"></translation>
     </message>
@@ -143,142 +148,142 @@ This cannot be undone. Clear all dependency data?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="329"/>
+        <location filename="../dependency_manager/plugin.py" line="330"/>
         <source> (through "{via}")</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="331"/>
+        <location filename="../dependency_manager/plugin.py" line="332"/>
         <source>"{other}" already depends on "{name}"{through}, so it cannot also be a dependency of it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="335"/>
+        <location filename="../dependency_manager/plugin.py" line="336"/>
         <source>"{name}" already depends on "{other}"{through}, so it cannot also be a dependent of it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="351"/>
+        <location filename="../dependency_manager/plugin.py" line="353"/>
         <source>Set Dependencies - {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="352"/>
+        <location filename="../dependency_manager/plugin.py" line="354"/>
         <source>Check every mod that "{name}" requires. Greyed-out mods already depend on "{name}" and cannot be selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="357"/>
+        <location filename="../dependency_manager/plugin.py" line="359"/>
         <source>Set Dependents - {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="358"/>
+        <location filename="../dependency_manager/plugin.py" line="360"/>
         <source>Check every mod that requires "{name}". Greyed-out mods are already required by "{name}" and cannot be selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="363"/>
+        <location filename="../dependency_manager/plugin.py" line="365"/>
         <source>Set Dependencies - {count} mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="364"/>
-        <source>Check the mods that all {count} selected mods require. Checked mods are added to every selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods required by only some of the selected mods start unchecked and are left as they are. Greyed-out mods already depend on one of the selected mods and cannot be selected.</source>
+        <location filename="../dependency_manager/plugin.py" line="366"/>
+        <source>Editing the dependencies of {count} mods. A checked mod is required by all of them, a partially checked (square) mod by only some. Checking a mod adds it to all selected mods, unchecking removes it from all of them, and partial marks left alone keep things as they are. Greyed-out mods already depend on one of the selected mods and cannot be selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="371"/>
+        <location filename="../dependency_manager/plugin.py" line="373"/>
         <source>Set Dependents - {count} mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="372"/>
-        <source>Check the mods that require all {count} selected mods. Checked mods are added to every selected mod; unchecking a pre-checked mod removes it from every selected mod. Mods that require only some of the selected mods start unchecked and are left as they are. Greyed-out mods are already required by one of the selected mods and cannot be selected.</source>
+        <location filename="../dependency_manager/plugin.py" line="374"/>
+        <source>Editing the dependents of {count} mods. A checked mod requires all of them, a partially checked (square) mod only some. Checking a mod makes it depend on all selected mods, unchecking removes the relation to all of them, and partial marks left alone keep things as they are. Greyed-out mods are already required by one of the selected mods and cannot be selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="398"/>
+        <location filename="../dependency_manager/plugin.py" line="403"/>
         <source>"{name}" has no recorded dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="400"/>
+        <location filename="../dependency_manager/plugin.py" line="405"/>
         <source>"{name}" has no recorded dependents.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="402"/>
+        <location filename="../dependency_manager/plugin.py" line="407"/>
         <source>None of the {count} selected mods has recorded dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="404"/>
+        <location filename="../dependency_manager/plugin.py" line="409"/>
         <source>None of the {count} selected mods has recorded dependents.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="411"/>
+        <location filename="../dependency_manager/plugin.py" line="416"/>
         <source>Via {via}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="412"/>
+        <location filename="../dependency_manager/plugin.py" line="417"/>
         <source>Direct</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="412"/>
+        <location filename="../dependency_manager/plugin.py" line="417"/>
         <source>Direct ({root})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="421"/>
+        <location filename="../dependency_manager/plugin.py" line="426"/>
         <source>Dependencies - {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="422"/>
+        <location filename="../dependency_manager/plugin.py" line="427"/>
         <source>Mods that "{name}" depends on, directly or indirectly:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="424"/>
+        <location filename="../dependency_manager/plugin.py" line="429"/>
         <source>Dependents - {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="425"/>
+        <location filename="../dependency_manager/plugin.py" line="430"/>
         <source>Mods that depend on "{name}", directly or indirectly:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="427"/>
+        <location filename="../dependency_manager/plugin.py" line="432"/>
         <source>Dependencies - {count} mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="428"/>
+        <location filename="../dependency_manager/plugin.py" line="433"/>
         <source>Mods that any of the {count} selected mods depend on, directly or indirectly:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="432"/>
+        <location filename="../dependency_manager/plugin.py" line="437"/>
         <source>Dependents - {count} mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="433"/>
+        <location filename="../dependency_manager/plugin.py" line="438"/>
         <source>Mods that depend on any of the {count} selected mods, directly or indirectly:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="436"/>
+        <location filename="../dependency_manager/plugin.py" line="441"/>
         <source>Relation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="488"/>
+        <location filename="../dependency_manager/plugin.py" line="493"/>
         <source>The following mods depend on {subject} (directly or indirectly) and are still enabled:
 
 {list}
@@ -287,12 +292,12 @@ Would you like to disable them also?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="529"/>
+        <location filename="../dependency_manager/plugin.py" line="534"/>
         <source>  (required by {root})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="532"/>
+        <location filename="../dependency_manager/plugin.py" line="537"/>
         <source>{subject} depends on the following mods (directly or indirectly), which are disabled:
 
 {list}
@@ -301,7 +306,7 @@ Would you like to enable them also?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="538"/>
+        <location filename="../dependency_manager/plugin.py" line="543"/>
         <source>{subject} depend on the following mods (directly or indirectly), which are disabled:
 
 {list}
@@ -310,7 +315,7 @@ Would you like to enable them also?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="590"/>
+        <location filename="../dependency_manager/plugin.py" line="595"/>
         <source>{subject} has been deleted. The following mods depend on it (directly or indirectly):
 
 {list}
@@ -321,7 +326,7 @@ If you answer No, their dependency on {subject} is removed and they are kept.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="598"/>
+        <location filename="../dependency_manager/plugin.py" line="603"/>
         <source>{subject} have been deleted. The following mods depend on them (directly or indirectly):
 
 {list}
@@ -332,49 +337,49 @@ If you answer No, their dependency on {subject} is removed and they are kept.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="613"/>
+        <location filename="../dependency_manager/plugin.py" line="618"/>
         <source>These mods could not be deleted:
 
 {list}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="614"/>
+        <location filename="../dependency_manager/plugin.py" line="619"/>
         <source>    •  {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="758"/>
+        <location filename="../dependency_manager/plugin.py" line="763"/>
         <source>"{name}"</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="761"/>
+        <location filename="../dependency_manager/plugin.py" line="766"/>
         <source>{others} and {last}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="761"/>
+        <location filename="../dependency_manager/plugin.py" line="766"/>
         <source>, </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="771"/>
+        <location filename="../dependency_manager/plugin.py" line="776"/>
         <source>  (depends on {root})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="776"/>
+        <location filename="../dependency_manager/plugin.py" line="781"/>
         <source>  (via {via})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="779"/>
+        <location filename="../dependency_manager/plugin.py" line="784"/>
         <source>    •  {name}{suffix}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/plugin.py" line="781"/>
+        <location filename="../dependency_manager/plugin.py" line="786"/>
         <source>    …  and {count} more</source>
         <translation type="unfinished"></translation>
     </message>
