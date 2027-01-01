@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 
-from PyQt6.QtCore import QModelIndex, QSortFilterProxyModel, Qt
-from PyQt6.QtGui import QStandardItem, QStandardItemModel
+from PyQt6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, QUrl
+from PyQt6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -35,6 +36,9 @@ class ModRow:
     """Shown as a partially-checked box: only some of the edited mods have this relation."""
     blocked_reason: str = ""
     """When set, the row cannot be checked and the text is shown as a tooltip."""
+    mod_id: int = 0
+    url: str = ""
+    """Nexus ID and page, shown instead of the priority when the dialog has ``links=True``."""
 
 
 class _ModFilterProxy(QSortFilterProxyModel):
@@ -86,6 +90,7 @@ class ModListDialog(QDialog):
         *,
         checkable: bool,
         note_header: str = "",
+        links: bool = False,
     ):
         super().__init__(parent)
         self._checkable = checkable
@@ -93,7 +98,7 @@ class ModListDialog(QDialog):
         self.setMinimumSize(560, 520)
         self.resize(640, 680)
 
-        headers = [tr("Mod"), tr("Priority")]
+        headers = [tr("Dependency Name"), tr("Nexus Mod ID")] if links else [tr("Mod"), tr("Priority")]
         if note_header:
             headers.append(note_header)
         self._model = QStandardItemModel(0, len(headers), self)
@@ -112,7 +117,7 @@ class ModListDialog(QDialog):
                 if row.blocked_reason:
                     name_item.setEnabled(False)
                     name_item.setToolTip(row.blocked_reason)
-            items = [name_item, QStandardItem(str(row.priority))]
+            items = [name_item, QStandardItem(str(row.mod_id if links else row.priority))]
             if note_header:
                 items.append(QStandardItem(row.note))
             for item in items[1:]:
@@ -121,6 +126,18 @@ class ModListDialog(QDialog):
                     item.setEnabled(False)
                     item.setToolTip(row.blocked_reason)
             items[1].setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if links:
+                font = items[1].font()
+                font.setUnderline(True)
+                items[1].setFont(font)
+                items[1].setForeground(self.palette().link())
+                items[1].setData(row.url, Qt.ItemDataRole.UserRole)
+                # Notes come from mod authors: escape them so a tooltip never renders their markup.
+                items[1].setToolTip(escape(row.url))
+                if note_header:
+                    items[2].setToolTip(f"<p>{escape(row.note)}</p>")
+                # A row blocked from being checked can still be looked up.
+                items[1].setEnabled(True)
             self._model.appendRow(items)
 
         self._proxy = _ModFilterProxy(self)
@@ -159,6 +176,10 @@ class ModListDialog(QDialog):
         for column in range(1, len(headers)):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(False)
+        if links:
+            if note_header:
+                header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            self._view.clicked.connect(self._open_link)
         layout.addWidget(self._view, 1)
 
         self._summary = QLabel(self)
@@ -177,6 +198,11 @@ class ModListDialog(QDialog):
 
         self._update_summary()
         self._filter.setFocus()
+
+    def _open_link(self, index: QModelIndex) -> None:
+        url = index.data(Qt.ItemDataRole.UserRole) if index.column() == 1 else None
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     def _update_summary(self) -> None:
         total = self._model.rowCount()

@@ -14,6 +14,7 @@ from .highlight import Highlighter, HighlightSettings
 from .i18n import tr
 from .log import info as log_info, warning as log_warning
 from .menu import ContextMenuHook
+from .nexus_import import parse_from_nexus
 from .store import KEY_DEPENDENCIES, KEY_DEPENDENTS, PLUGIN_NAME, DependencyStore, Relation
 
 # ModList::IndexRole in MO2: the ModInfo index of the row, valid for every proxy level.
@@ -127,6 +128,11 @@ class DependencyManagerPlugin(mobase.IPlugin):
                 "prompt_on_delete",
                 tr("When a mod is deleted, offer to delete the mods that depend on it."),
                 True,
+            ),
+            mobase.PluginSetting(
+                "nexus_api_key",
+                tr("Personal Nexus Mods API key, used to read requirements. Stored as plain text."),
+                "",
             ),
         ]
 
@@ -252,6 +258,7 @@ class DependencyManagerPlugin(mobase.IPlugin):
 
         add(tr("Set Dependencies..."), self.set_dependencies)
         add(tr("Set Dependents..."), self.set_dependents)
+        add(tr("Parse Dependencies from NxM..."), self.parse_nexus_dependencies)
         submenu.addSeparator()
         add(tr("Show Dependencies..."), self.show_dependencies)
         add(tr("Show Dependents..."), self.show_dependents)
@@ -273,6 +280,13 @@ class DependencyManagerPlugin(mobase.IPlugin):
 
     def set_dependencies(self, names: list[str]) -> None:
         self._edit_relations(names, KEY_DEPENDENCIES)
+
+    def parse_nexus_dependencies(self, names: list[str]) -> None:
+        api_key = str(self._setting("nexus_api_key") or "").strip()
+        try:
+            parse_from_nexus(self._organizer, self._store, self._main_window, names, api_key, PLUGIN_VERSION)
+        finally:
+            self._after_change()
 
     def set_dependents(self, names: list[str]) -> None:
         self._edit_relations(names, KEY_DEPENDENTS)
