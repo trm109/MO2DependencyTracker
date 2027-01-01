@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from html import escape
 
 from PyQt6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, QUrl
-from PyQt6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
+from PyQt6.QtGui import QColor, QDesktopServices, QPalette, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -39,6 +39,8 @@ class ModRow:
     mod_id: int = 0
     url: str = ""
     """Nexus ID and page, shown instead of the priority when the dialog has ``links=True``."""
+    installed: bool = True
+    """A mod that is not installed is listed but can never be checked."""
 
 
 class _ModFilterProxy(QSortFilterProxyModel):
@@ -98,7 +100,7 @@ class ModListDialog(QDialog):
         self.setMinimumSize(560, 520)
         self.resize(640, 680)
 
-        headers = [tr("Dependency Name"), tr("Nexus Mod ID")] if links else [tr("Mod"), tr("Priority")]
+        headers = [tr("Dependency Name"), tr("Nexus Mod ID"), tr("Installed?")] if links else [tr("Mod"), tr("Priority")]
         if note_header:
             headers.append(note_header)
         self._model = QStandardItemModel(0, len(headers), self)
@@ -114,10 +116,13 @@ class ModListDialog(QDialog):
                     name_item.setCheckState(Qt.CheckState.PartiallyChecked)
                 else:
                     name_item.setCheckState(Qt.CheckState.Checked if row.checked else Qt.CheckState.Unchecked)
+                name_item.setData(row.installed, Qt.ItemDataRole.UserRole)
                 if row.blocked_reason:
                     name_item.setEnabled(False)
                     name_item.setToolTip(row.blocked_reason)
             items = [name_item, QStandardItem(str(row.mod_id if links else row.priority))]
+            if links:
+                items.append(QStandardItem(tr("Yes") if row.installed else tr("No")))
             if note_header:
                 items.append(QStandardItem(row.note))
             for item in items[1:]:
@@ -135,9 +140,13 @@ class ModListDialog(QDialog):
                 # Notes come from mod authors: escape them so a tooltip never renders their markup.
                 items[1].setToolTip(escape(row.url))
                 if note_header:
-                    items[2].setToolTip(f"<p>{escape(row.note)}</p>")
+                    items[3].setToolTip(f"<p>{escape(row.note)}</p>")
                 # A row blocked from being checked can still be looked up.
                 items[1].setEnabled(True)
+                grey = self.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
+                items[2].setForeground(grey if row.installed else QColor("#e53935"))
+                # Stays enabled so that the red is not replaced by the disabled color.
+                items[2].setEnabled(True)
             self._model.appendRow(items)
 
         self._proxy = _ModFilterProxy(self)
@@ -178,7 +187,7 @@ class ModListDialog(QDialog):
         header.setStretchLastSection(False)
         if links:
             if note_header:
-                header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+                header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
             self._view.clicked.connect(self._open_link)
         layout.addWidget(self._view, 1)
 
@@ -208,6 +217,7 @@ class ModListDialog(QDialog):
         total = self._model.rowCount()
         if self._checkable:
             states = self.check_states()
+            total = len(states)
             checked = sum(1 for state in states.values() if state == Qt.CheckState.Checked)
             partial = sum(1 for state in states.values() if state == Qt.CheckState.PartiallyChecked)
             if partial:
@@ -231,6 +241,7 @@ class ModListDialog(QDialog):
         states: dict[str, Qt.CheckState] = {}
         for row in range(self._model.rowCount()):
             item = self._model.item(row, 0)
-            if item is not None:
+            # A missing mod may share its name with an installed one, so it must not overwrite its state.
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) is not False:
                 states[item.text()] = item.checkState()
         return states

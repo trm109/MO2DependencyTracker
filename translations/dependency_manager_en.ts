@@ -4,43 +4,68 @@
 <context>
     <name>DependencyManager</name>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="96"/>
+        <location filename="../dependency_manager/dialogs.py" line="103"/>
+        <source>Dependency Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="103"/>
+        <source>Nexus Mod ID</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="103"/>
+        <source>Installed?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="103"/>
         <source>Mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="96"/>
+        <location filename="../dependency_manager/dialogs.py" line="103"/>
         <source>Priority</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="137"/>
+        <location filename="../dependency_manager/dialogs.py" line="125"/>
+        <source>Yes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="125"/>
+        <source>No</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/dialogs.py" line="163"/>
         <source>Filter mods...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="142"/>
+        <location filename="../dependency_manager/dialogs.py" line="168"/>
         <source>Show selected only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="189"/>
+        <location filename="../dependency_manager/dialogs.py" line="225"/>
         <source>{checked} of {total} mods selected, {partial} by only some of the edited mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="194"/>
+        <location filename="../dependency_manager/dialogs.py" line="230"/>
         <source>{checked} of {total} mods selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="196"/>
+        <location filename="../dependency_manager/dialogs.py" line="232"/>
         <location filename="../dependency_manager/plugin.py" line="308"/>
         <source>1 mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/dialogs.py" line="198"/>
+        <location filename="../dependency_manager/dialogs.py" line="234"/>
         <source>{total} mods</source>
         <translation type="unfinished"></translation>
     </message>
@@ -80,32 +105,37 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="139"/>
+        <location filename="../dependency_manager/nexus_import.py" line="141"/>
         <source>Would create a dependency cycle.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="145"/>
+        <location filename="../dependency_manager/nexus_import.py" line="154"/>
+        <source>Not installed. Install it, then parse again to record it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../dependency_manager/nexus_import.py" line="159"/>
         <source>{name}: nothing new to add.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="150"/>
+        <location filename="../dependency_manager/nexus_import.py" line="164"/>
         <source>Dependencies found - {name}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="151"/>
+        <location filename="../dependency_manager/nexus_import.py" line="165"/>
         <source>Check the mods to record as dependencies of "{name}".</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="154"/>
-        <source>Reason</source>
+        <location filename="../dependency_manager/nexus_import.py" line="168"/>
+        <source>Notes / Reason</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../dependency_manager/nexus_import.py" line="170"/>
+        <location filename="../dependency_manager/nexus_import.py" line="185"/>
         <source>Dependencies added: {count}</source>
         <translation type="unfinished"></translation>
     </message>

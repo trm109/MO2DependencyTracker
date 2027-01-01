@@ -190,11 +190,20 @@ class Installed:
 def match_requirements(source: str, groups: list[list[Target]], installed: list[Installed]):
     """Map requirements onto installed mods.
 
-    Returns ``(found, notes)``. ``found`` maps an MO2 mod name to
-    a :class:`Match`; only unambiguous matches are preselected.
+    Returns ``(found, missing)``. ``found`` maps an MO2 mod name to
+    a :class:`Match`; only unambiguous matches are preselected. ``missing``
+    lists the required mod pages that are not installed, as ``(name, Match)``.
     """
     found: dict[str, Match] = {}
-    notes: list[str] = []
+    missing: dict[tuple[str, int], tuple[str, Match]] = {}
+    pages = {(mod.domain.lower(), mod.mod_id) for mod in installed}
+
+    def add_missing(target: Target, reason: str) -> None:
+        key = (target.domain, target.mod_id)
+        if key not in missing:
+            missing[key] = (target.name, Match(False, reason, target.domain, target.mod_id, target.notes))
+        elif target.notes:
+            missing[key][1].notes = target.notes
 
     def add(name: str, preselect: bool, reason: str, target: Target) -> None:
         if name == source:
@@ -226,9 +235,7 @@ def match_requirements(source: str, groups: list[list[Target]], installed: list[
         elif page_only:
             for name, target in page_only:
                 add(name, False, "Same mod page, but a different file or version is required", target)
-        else:
-            notes.append(
-                "Not installed: "
-                + " OR ".join(f"{t.name} (nexusmods.com/{t.domain}/mods/{t.mod_id})" for t in group)
-            )
-    return found, list(dict.fromkeys(notes))
+        for target in group:
+            if (target.domain, target.mod_id) not in pages:
+                add_missing(target, "Required" if len(group) == 1 else "One of several alternatives")
+    return found, list(missing.values())

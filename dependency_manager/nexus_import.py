@@ -126,8 +126,8 @@ def parse_from_nexus(organizer, store, parent, names: list[str], api_key: str, v
             report.append(tr("{name}: lookup failed: {error}").format(name=name, error=result))
             continue
 
-        found, notes = match_requirements(name, result.groups, installed)
-        report += [f"{name}: {note}" for note in result.notes + notes]
+        found, missing = match_requirements(name, result.groups, installed)
+        report += [f"{name}: {note}" for note in result.notes]
         existing = {d.lower() for d in store.resolved_direct(name, KEY_DEPENDENCIES)}
         blocked = store.closure([name], KEY_DEPENDENTS)
         rows = [
@@ -142,6 +142,18 @@ def parse_from_nexus(organizer, store, parent, names: list[str], api_key: str, v
             )
             for other, match in found.items()
             if other.lower() not in existing
+        ]
+        rows += [
+            ModRow(
+                mod_name,
+                0,
+                note=f"{match.reason}: {match.notes}" if match.notes else match.reason,
+                mod_id=match.mod_id,
+                url=match.url,
+                installed=False,
+                blocked_reason=tr("Not installed. Install it, then parse again to record it."),
+            )
+            for mod_name, match in missing
         ]
         if not rows:
             report.append(tr("{name}: nothing new to add.").format(name=name))
